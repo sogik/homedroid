@@ -243,6 +243,11 @@ class Config(ctx: Context) {
         get() = prefs.getString("apps_dns", "")!!
         set(v) = prefs.edit().putString("apps_dns", v).apply()
 
+    /** Optional script run as a supervised service on every server start (see [CustomStartup]). */
+    var customStartupScript: String
+        get() = prefs.getString("custom_startup_script", "")!!
+        set(v) = prefs.edit().putString("custom_startup_script", v).apply()
+
     /** Another SSH server on the phone (Termux's, for one) may already hold 8022. */
     var sshPort: Int
         get() = prefs.getInt("ssh_port", DEFAULT_SSH_PORT).takeIf { validPort(it) } ?: DEFAULT_SSH_PORT

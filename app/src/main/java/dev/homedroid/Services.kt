@@ -97,5 +97,7 @@ object Services {
                 }
             }
         }
+        // A user's own startup script, supervised like any module (see [CustomStartup]).
+        CustomStartup.spec(c.customStartupScript)?.let(::add)
     }
 }

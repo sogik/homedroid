@@ -993,6 +993,7 @@ class Dashboard(private val ctx: Context) {
     private fun settings() = JSONObject().put("autostart", cfg.autostart).put("cameraEnabled", cfg.cameraEnabled).put("wolEnabled", cfg.wolEnabled)
         .put("dashboardPort", cfg.dashboardPort).put("sshPort", cfg.sshPort).put("webPort", cfg.webPort)
         .put("appsDns", cfg.appsDns).put("memoryOnlyLogs", cfg.memoryOnlyLogs)
+        .put("customStartupScript", cfg.customStartupScript)
 
     private fun saveSettings(r: Request): Response = synchronized(auth) {
         val body = r.json()
@@ -1014,6 +1015,13 @@ class Dashboard(private val ctx: Context) {
                 ?: return Response.error(400, "Enter up to three IP addresses, like 1.1.1.1, 9.9.9.9")
             cfg.appsDns = dns.joinToString(", ")
             Thread({ runCatching { Alpine(ctx, paths).refresh() } }, "dns").start()
+        }
+        if (body.has("customStartupScript")) {
+            val script = body.optString("customStartupScript").trim()
+            if (script != cfg.customStartupScript) {
+                cfg.customStartupScript = script
+                ServerService.reconcile(ctx)
+            }
         }
         if (body.has("sshPort")) {
             val port = body.optInt("sshPort", -1)
