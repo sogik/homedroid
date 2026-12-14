@@ -88,6 +88,26 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Sign the release with the fork's stable key (repo secrets) so installs can update
+      # in place across releases. Falls back to the debug key when the secrets are unset.
+      - name: Set up release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.HOMEDROID_KEYSTORE_B64 }}
+          KS_STORE_PASSWORD: ${{ secrets.HOMEDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.HOMEDROID_KEY_ALIAS }}
+          KS_KEY_PASSWORD: ${{ secrets.HOMEDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/homedroid-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+            {
+              echo "HOMEDROID_KEYSTORE=$KEYSTORE_PATH"
+              echo "HOMEDROID_KEYSTORE_PASSWORD=$KS_STORE_PASSWORD"
+              echo "HOMEDROID_KEY_ALIAS=$KS_ALIAS"
+              echo "HOMEDROID_KEY_PASSWORD=$KS_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          fi
+
       - name: Build APKs
         run: ./gradlew assembleRelease
 
