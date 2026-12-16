@@ -6622,14 +6622,14 @@ $('#aiRuntimePick').onchange = async e => {
 $('#aiFallback').onchange = e => run(api('ai/settings', {method: 'POST', body: {fallback: e.target.value}}), 'Saved');
 
 // Routines: what runs when, the briefs they wrote, and where those go.
-const rt = {list: [], settings: null, briefs: [], open: new Set(), defaults: null};
+const briefState = {list: [], settings: null, briefs: [], open: new Set(), defaults: null};
 const SOURCE = {rss: 'News feed', web: 'Web page', weather: 'Weather', phone: 'This phone', email: 'Unread email'};
 const when = sc => sc.type === 'interval' ? `Every ${sc.hours} hour${sc.hours > 1 ? 's' : ''}` : `${sc.type === 'weekdays' ? 'Weekdays' : 'Every day'} at ${sc.time}`;
 const fmtTime = t => new Date(t).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric'});
 function renderRoutines(s, data, briefs) {
-  rt.list = data.routines; rt.settings = data.settings; rt.briefs = briefs; rt.defaults = data.defaults;
+  briefState.list = data.routines; briefState.settings = data.settings; briefState.briefs = briefs; briefState.defaults = data.defaults;
   const phones = phoneName();
-  setHTML($('#rtList'), rt.list.map(r => {
+  setHTML($('#rtList'), briefState.list.map(r => {
     const delivered = [r.speak ? `speaks on ${esc(phones[r.speak] || 'a phone')}` : '', r.ntfy ? 'ntfy' : '', r.telegram ? 'Telegram' : '', 'Briefs'].filter(Boolean).join(' · ');
     const model = s.models.find(m => m.id === r.model);
     return `<div class="card mod">
@@ -6647,7 +6647,7 @@ function renderRoutines(s, data, briefs) {
   }).join('') || `<div class="card empty" style="grid-column:1/-1">${icon('history')}<div>No routines yet. Start from a template: a morning brief, an inbox skim or a news digest.</div>
     <div style="margin-top:12px"><button class="btn primary" data-act="rtNew">${icon('plus')}New routine</button></div></div>`);
   setHTML($('#rtBriefs'), briefs.map(b => {
-    const open = rt.open.has(b.id), failed = !!b.error;
+    const open = briefState.open.has(b.id), failed = !!b.error;
     const sent = Object.entries(b.delivery || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
     return `<div class="item" style="align-items:flex-start;flex-direction:column;gap:6px;padding:10px 16px">
       <div class="row" style="width:100%"><span class="dot ${failed ? 'backoff' : 'running'}"></span>
@@ -6660,7 +6660,7 @@ function renderRoutines(s, data, briefs) {
   }).join('') || `<div class="empty">${icon('book')}<div>Briefs from your routines appear here.</div></div>`);
   const f = $('#rtSettings').elements;
   if (!$('#rtSettings').dataset.loaded) {
-    const st = rt.settings;
+    const st = briefState.settings;
     f.host.value = st.email.host; f.port.value = st.email.port; f.user.value = st.email.user; f.hours.value = st.email.hours;
     f.password.placeholder = st.email.hasPassword ? 'Saved; leave empty to keep it' : '';
     f.ntfyServer.value = st.ntfy.server; f.ntfyTopic.value = st.ntfy.topic; f.ntfyToken.placeholder = st.ntfy.hasToken ? 'Saved' : '';
@@ -6719,7 +6719,7 @@ function sourceRow(x) {
 // ---- Briefing options ----------------------------------------------------------------------
 /** The "Briefing options" part of the routine form; an empty timeout means no overall limit. */
 function briefingOptionsHtml(r) {
-  const o = r.options || {}, d = rt.defaults || {};
+  const o = r.options || {}, d = briefState.defaults || {};
   return `<details class="field" id="rtBriefOpts" style="gap:8px"><summary style="cursor:pointer;font-weight:600">Briefing options</summary>
     <div class="ai-row" style="margin-top:8px"><label class="field">Articles per feed<input name="maxArticles" type="number" min="1" max="50" value="${o.maxArticles ?? d.maxArticles ?? 12}"></label>
       <label class="field">Characters per article<input name="maxChars" type="number" min="200" max="20000" value="${o.maxChars ?? d.maxChars ?? 400}"></label>
@@ -6751,8 +6751,8 @@ function editRoutine(r) {
     ${briefingOptionsHtml(r)}
     <label class="check" data-cloudemail><input type="checkbox" name="cloudEmail" ${r.cloudEmail ? 'checked' : ''}><span>Allow cloud models to read my email in this routine<br><span class="hint">Otherwise it runs only with a model on this phone, or fails.</span></span></label>
     <div class="ai-row"><label class="field">Read it aloud on<select name="speak"><option value="">Don't read aloud</option>${Object.entries(phones).filter(([, n]) => n).map(([id, n]) => `<option value="${esc(id)}">${esc(n[0].toUpperCase() + n.slice(1))}</option>`).join('')}</select></label></div>
-    <label class="check"><input type="checkbox" name="ntfy" ${r.ntfy ? 'checked' : ''}><span>Push with ntfy${rt.settings.ntfy.topic ? '' : ' <span class="hint">(set it up below first)</span>'}</span></label>
-    <label class="check"><input type="checkbox" name="telegram" ${r.telegram ? 'checked' : ''}><span>Send to Telegram${rt.settings.telegram.hasToken ? '' : ' <span class="hint">(set it up below first)</span>'}</span></label>
+    <label class="check"><input type="checkbox" name="ntfy" ${r.ntfy ? 'checked' : ''}><span>Push with ntfy${briefState.settings.ntfy.topic ? '' : ' <span class="hint">(set it up below first)</span>'}</span></label>
+    <label class="check"><input type="checkbox" name="telegram" ${r.telegram ? 'checked' : ''}><span>Send to Telegram${briefState.settings.telegram.hasToken ? '' : ' <span class="hint">(set it up below first)</span>'}</span></label>
   </div><div class="dlg-foot"><button class="btn primary" value="ok">Save</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>`;
   const f = form.elements;
   f.type.value = r.schedule.type; f.speak.value = r.speak || '';
@@ -6911,15 +6911,15 @@ const ACT = {
   manageNode(b) { setNode(b.dataset.id); location.hash = '#overview'; },
   placeApp: b => placeApp(b.dataset.kind, b.dataset.id),
   rtNew: b => newRoutine(b),
-  rtEdit: b => editRoutine(rt.list.find(r => r.id === b.dataset.id)),
+  rtEdit: b => editRoutine(briefState.list.find(r => r.id === b.dataset.id)),
   rtRun: b => run(api(`ai/routines/${encodeURIComponent(b.dataset.id)}/run`, {method: 'POST'}), 'Running; the brief appears below when it is done'),
-  rtToggle(b) { const r = rt.list.find(x => x.id === b.dataset.id); run(api('ai/routines', {method: 'POST', body: {...r, enabled: !r.enabled}}), r.enabled ? 'Paused' : 'Resumed'); },
+  rtToggle(b) { const r = briefState.list.find(x => x.id === b.dataset.id); run(api('ai/routines', {method: 'POST', body: {...r, enabled: !r.enabled}}), r.enabled ? 'Paused' : 'Resumed'); },
   async rtDelete(b) {
-    const r = rt.list.find(x => x.id === b.dataset.id);
+    const r = briefState.list.find(x => x.id === b.dataset.id);
     if (await ask({title: `Delete ${r.name}?`, text: 'Its briefs stay in Briefs.', confirm: 'Delete', danger: true})) run(api(`ai/routines/${encodeURIComponent(r.id)}`, {method: 'DELETE'}), 'Deleted');
   },
-  rtOpen(b) { rt.open.has(b.dataset.id) ? rt.open.delete(b.dataset.id) : rt.open.add(b.dataset.id); $('#rtBriefs')._html = null; refresh(); },
-  rtSpeak(b) { const x = rt.briefs.find(y => y.id === b.dataset.id); run(api('ai/speak', {method: 'POST', body: {text: x.text}}), 'Reading it aloud on the phone'); },
+  rtOpen(b) { briefState.open.has(b.dataset.id) ? briefState.open.delete(b.dataset.id) : briefState.open.add(b.dataset.id); $('#rtBriefs')._html = null; refresh(); },
+  rtSpeak(b) { const x = briefState.briefs.find(y => y.id === b.dataset.id); run(api('ai/speak', {method: 'POST', body: {text: x.text}}), 'Reading it aloud on the phone'); },
   rtDeleteBrief: b => run(api(`ai/briefs/${encodeURIComponent(b.dataset.id)}`, {method: 'DELETE'})),
   async rtClearBriefs() { if (await ask({title: 'Delete all briefs?', confirm: 'Delete', danger: true})) run(api('ai/briefs', {method: 'DELETE'}), 'Cleared'); },
   rtAddSource(b) { $('#rtSources').insertAdjacentHTML('beforeend', sourceRow({type: b.dataset.type})); $('#modalForm')._sync(); },

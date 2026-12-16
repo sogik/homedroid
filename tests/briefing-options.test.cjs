@@ -11,7 +11,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
 const section = script.slice(script.indexOf('// ---- Briefing options'), script.indexOf('// ---- End briefing options'));
 
 function load(defaults) {
-  const ctx = vm.createContext({esc: s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])), rt: {defaults}});
+  const ctx = vm.createContext({esc: s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])), briefState: {defaults}});
   return vm.runInContext(`${section}\n({briefingOptionsHtml, readBriefingOptions})`, ctx);
 }
 const field = value => ({value: String(value ?? ''), checked: value === true});
