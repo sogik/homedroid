@@ -9,6 +9,7 @@ import org.json.JSONObject
 object GentleShellCore {
     const val APP_ID = "gentle-shell"
     const val SERVER_DAEMON = "gentle-shell-server"
+    const val SSH_DAEMON = "gentle-shell-ssh"
     const val SERVER_TAILNET_PORT = 47471
     const val SERVER_PORT = 47472
     const val PHONE_ACCESS_HTTPS_PORT = 8443
@@ -46,13 +47,10 @@ object GentleShellCore {
         return listOf(
             "/bin/sh",
             "-ec",
-            "mkdir -p /root/.gentle-shell /root/.local/state /tmp /run/sshd\n" +
+            "mkdir -p /root/.gentle-shell /root/.local/state /tmp\n" +
                 "bin=/usr/local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || bin=/root/.local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || { echo 'Missing gentle-shell-server binary: reinstall the module'; exit 1; }\n" +
-                "if [ -x /usr/sbin/sshd ] && [ -f /etc/ssh/sshd_homedroid.conf ]; then\n" +
-                "  pgrep -f 'sshd_homedroid\\.conf' >/dev/null 2>&1 || /usr/sbin/sshd -f /etc/ssh/sshd_homedroid.conf -E /tmp/sshd.log >/dev/null 2>&1 || true\n" +
-                "fi\n" +
                 "ts_bin=$TAILSCALE_BIN_GUEST/tailscale\n" +
                 "ts_sock=$TAILSCALE_DIR_GUEST/tailscaled.sock\n" +
                 "if [ -x \"\$ts_bin\" ]; then\n" +
@@ -69,6 +67,20 @@ object GentleShellCore {
                 runLine,
         )
     }
+
+    /**
+     * The Desktop SSH bridge (loopback :2222) as its own supervised daemon, in the foreground (-D)
+     * so the Supervisor restarts it if it dies. Tailscale Serve publishes it on the tailnet.
+     */
+    fun sshBridgeCommand(): List<String> = listOf(
+        "/bin/sh",
+        "-ec",
+        "mkdir -p /run/sshd /tmp\n" +
+            "[ -x /usr/sbin/sshd ] || { echo 'Missing sshd: reinstall the Gentle Shell module'; exit 1; }\n" +
+            "[ -f /etc/ssh/sshd_homedroid.conf ] || { echo 'Missing SSH bridge config: reinstall the Gentle Shell module'; exit 1; }\n" +
+            "rm -f /tmp/sshd.pid\n" +
+            "exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_homedroid.conf",
+    )
 
     /**
      * Parses the JSON body of `POST /api/modules/gentle-shell/server`.

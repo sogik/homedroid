@@ -122,6 +122,7 @@ object Services {
                         val appBinds = if (app.id == "openmausbot") baseBinds + tsBinds else baseBinds
                         add(Triple(app.id, app.run, appBinds))
                         if (app.id == GentleShellCore.APP_ID && c.gentleShellServerEnabled) {
+                            add(Triple(GentleShellCore.SSH_DAEMON, GentleShellCore.sshBridgeCommand(), baseBinds))
                             add(Triple(GentleShellCore.SERVER_DAEMON, GentleShellCore.serverCommand(c.gentleShellPhoneAccess), baseBinds + tsBinds))
                         }
                     }
