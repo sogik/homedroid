@@ -29,6 +29,7 @@ class Request(
     val remote: String,
     /** On the cluster port: the SHA-256 fingerprint of the certificate the other phone presented. */
     val peer: String? = null,
+    val protocol: String = "HTTP/1.1",
 ) {
     /** True when this is the phone's own control panel; see [LoopbackTrustCore]. */
     val panel: Boolean by lazy { LoopbackTrustCore.isPanel(remote, cookie(LoopbackTrustCore.PANEL_COOKIE)) }
@@ -40,6 +41,8 @@ class Request(
     val client: String by lazy { LoopbackTrustCore.clientKey(remote, panel, headers["cf-connecting-ip"]) }
 
     private var consumed = false
+    private var fullyConsumed = false
+    internal val bodyWasConsumed: Boolean get() = fullyConsumed
 
     private var bodyBytes: ByteArray? = null
 
@@ -64,6 +67,7 @@ class Request(
             if (n < 0) throw IOException("truncated body")
             read += n
         }
+        fullyConsumed = true
         bodyBytes = b
         return b
     }
@@ -80,6 +84,7 @@ class Request(
             out.write(buf, 0, n)
             left -= n
         }
+        fullyConsumed = true
         return true
     }
 
@@ -134,8 +139,11 @@ class Http(
     threads: Int = 16,
     /** The address to listen on; every interface when null. */
     private val bindAddress: java.net.InetAddress? = null,
+    /** Opt-in HTTP/1.1 connection reuse (disabled by default for single-shot callers/tests). */
+    private val keepAlive: Boolean = false,
     private val handler: (Request) -> Response,
 ) {
+    private val maxThreads = threads
     private val pool = ThreadPoolExecutor(threads, threads, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(32))
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     private val leases = Executors.newSingleThreadScheduledExecutor()
@@ -178,58 +186,94 @@ class Http(
     }
 
     private fun serve(client: Socket) = client.use {
+        runCatching { client.tcpNoDelay = true }
         client.soTimeout = 8_000
         val peer = (client as? javax.net.ssl.SSLSocket)?.let {
             try { it.startHandshake() } catch (_: IOException) { return@use }
             ClusterTls.clientFingerprint(it)
         }
         val input = BufferedInputStream(client.getInputStream())
-        val response = try {
-            val request = read(input, client.inetAddress.hostAddress.orEmpty(), peer)
-                ?: return@use
-            client.soTimeout = 30_000
-            try {
-                handler(request)
-            } catch (_: org.json.JSONException) {
-                Response.error(400, "invalid JSON")
-            } catch (_: PayloadTooLarge) {
-                Response.error(413, "request body too large")
-            } catch (_: IllegalArgumentException) {
-                Response.error(400, "invalid request")
-            } catch (_: Exception) {
-                Response.error(500, "request failed")
-            }
-        } catch (_: Exception) {
-            Response.error(400, "bad request")
-        }
-        // An uncaught exception on any thread would take down the whole app.
-        try {
-            if (response.upgrade != null) {
-                val out = client.getOutputStream()
-                val head = StringBuilder("HTTP/1.1 101 Switching Protocols\r\n")
-                for ((k, v) in response.headers) head.append(k).append(": ").append(v).append("\r\n")
-                out.write(head.append("\r\n").toString().toByteArray())
-                out.flush()
-                client.soTimeout = 0 // a terminal can sit idle for hours
-                val lease = response.upgradeAuthorized?.let { valid ->
-                    leases.scheduleWithFixedDelay({ if (!runCatching(valid).getOrDefault(false)) runCatching { client.close() } }, 1, 1, TimeUnit.SECONDS)
+        val remote = client.inetAddress.hostAddress.orEmpty()
+        var requests = 0
+        while (true) {
+            client.soTimeout = if (requests == 0) 8_000 else KEEP_ALIVE_TIMEOUT_MS
+            var request: Request? = null
+            val response = try {
+                request = read(input, remote, peer) { client.soTimeout = 8_000 } ?: return@use
+                requests++
+                client.soTimeout = 30_000
+                try {
+                    handler(request)
+                } catch (_: org.json.JSONException) {
+                    Response.error(400, "invalid JSON")
+                } catch (_: PayloadTooLarge) {
+                    Response.error(413, "request body too large")
+                } catch (_: IllegalArgumentException) {
+                    Response.error(400, "invalid request")
+                } catch (_: Exception) {
+                    Response.error(500, "request failed")
                 }
-                try { response.upgrade.invoke(input, out) } finally { lease?.cancel(false) }
-            } else {
-                write(client, response)
+            } catch (_: Exception) {
+                if (requests > 0) return@use
+                Response.error(400, "bad request")
             }
-        } catch (_: Exception) {
-            // The client went away mid-download.
-        } finally {
-            runCatching { response.onClose?.invoke() }
+            val keepOpen = request != null && HttpOptimizationCore.shouldKeepAlive(
+                protocol = request.protocol,
+                connectionHeader = request.headers["connection"],
+                keepAliveEnabled = keepAlive,
+                requestCount = requests,
+                maxRequests = KEEP_ALIVE_MAX_REQUESTS,
+                activeClients = clients.size,
+                maxThreads = maxThreads,
+                bodyConsumed = request.bodyWasConsumed,
+                requestLength = request.length,
+                hasStream = response.stream != null,
+                isChunked = response.chunked,
+                isUpgrade = response.upgrade != null,
+                status = response.status,
+            )
+            // An uncaught exception on any thread would take down the whole app.
+            try {
+                if (response.upgrade != null) {
+                    val out = client.getOutputStream()
+                    val head = StringBuilder("HTTP/1.1 101 Switching Protocols\r\n")
+                    for ((k, v) in response.headers) head.append(k).append(": ").append(v).append("\r\n")
+                    out.write(head.append("\r\n").toString().toByteArray())
+                    out.flush()
+                    client.soTimeout = 0 // a terminal can sit idle for hours
+                    val lease = response.upgradeAuthorized?.let { valid ->
+                        leases.scheduleWithFixedDelay({ if (!runCatching(valid).getOrDefault(false)) runCatching { client.close() } }, 1, 1, TimeUnit.SECONDS)
+                    }
+                    try { response.upgrade.invoke(input, out) } finally { lease?.cancel(false) }
+                    return@use
+                } else {
+                    write(client, response, request?.headers?.get("accept-encoding"), keepOpen)
+                }
+            } catch (_: Exception) {
+                // The client went away mid-download.
+                return@use
+            } finally {
+                runCatching { response.onClose?.invoke() }
+            }
+            if (!keepOpen) return@use
         }
     }
 
-    internal fun read(input: InputStream, remote: String, peer: String? = null): Request? {
+    internal fun read(
+        input: InputStream,
+        remote: String,
+        peer: String? = null,
+        onFirstByte: (() -> Unit)? = null,
+    ): Request? {
+        // Wait for the first byte before starting the 8 s header deadline so keep-alive idle
+        // time (up to KEEP_ALIVE_TIMEOUT_MS) never eats into the header read budget.
+        val first = input.read()
+        if (first < 0) return null
+        onFirstByte?.invoke()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
-        val requestLine = readLine(input, deadline) ?: return null
+        val requestLine = readLine(input, deadline, first) ?: return null
         val parts = requestLine.split(' ')
-        if (parts.size != 3 || !Regex("[A-Z]+").matches(parts[0]) || !parts[1].startsWith('/') ||
+        if (parts.size != 3 || !METHOD_RE.matches(parts[0]) || !parts[1].startsWith('/') ||
             parts[2] !in setOf("HTTP/1.1", "HTTP/1.0")) throw IOException("bad request line")
         val headers = HashMap<String, String>()
         var bytes = requestLine.length
@@ -241,13 +285,13 @@ class Http(
             val i = line.indexOf(':')
             if (i <= 0) throw IOException("invalid header")
             val name = line.substring(0, i).lowercase()
-            if (!Regex("[a-z0-9!#$%&'*+.^_`|~-]+").matches(name) || headers.containsKey(name) ||
+            if (!HEADER_NAME_RE.matches(name) || headers.containsKey(name) ||
                 line.substring(i + 1).any { it.code < 32 && it != '\t' || it.code == 127 }) throw IOException("invalid header")
             headers[name] = line.substring(i + 1).trim()
         }
         if (headers["host"].isNullOrEmpty() || headers.containsKey("transfer-encoding")) throw IOException("unsupported framing")
         val length = headers["content-length"]?.let {
-            if (!Regex("[0-9]+").matches(it)) throw IOException("invalid length")
+            if (!DIGITS_RE.matches(it)) throw IOException("invalid length")
             it.toLongOrNull() ?: throw IOException("invalid length")
         } ?: 0
         val target = parts[1]
@@ -255,14 +299,21 @@ class Http(
         val query = target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
             decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
         }
-        return Request(parts[0], path, query, headers, input, length, remote, peer)
+        return Request(parts[0], path, query, headers, input, length, remote, peer, parts[2])
     }
 
-    private fun readLine(input: InputStream, deadline: Long): String? {
+    private fun readLine(input: InputStream, deadline: Long, firstByte: Int = -2): String? {
         val sb = StringBuilder()
+        var next = firstByte
         while (true) {
             if (System.nanoTime() > deadline) throw IOException("headers timed out")
-            val c = input.read()
+            val c = if (next != -2) {
+                val v = next
+                next = -2
+                v
+            } else {
+                input.read()
+            }
             if (c < 0) return if (sb.isEmpty()) null else sb.toString()
             if (c == '\n'.code) return sb.toString().trimEnd('\r')
             if (sb.length > 8192) throw IOException("line too long")
@@ -270,16 +321,34 @@ class Http(
         }
     }
 
-    private fun write(client: Socket, r: Response) {
+    private fun write(client: Socket, r: Response, acceptEncoding: String? = null, keepOpen: Boolean = false) {
         val out = client.getOutputStream()
+        val gzipped = if (r.stream == null && !r.chunked && r.upgrade == null) {
+            HttpOptimizationCore.maybeGzip(r.body, r.contentType, acceptEncoding, r.headers)
+        } else {
+            null
+        }
+        val payload = gzipped ?: r.body
         val head = StringBuilder()
             .append("HTTP/1.1 ").append(r.status).append(' ').append(reason(r.status)).append("\r\n")
             .append("Content-Type: ").append(r.contentType).append("\r\n")
-        val length = if (r.stream != null) r.length else r.body.size.toLong()
+        val length = if (r.stream != null) r.length else payload.size.toLong()
         if (r.chunked) head.append("Transfer-Encoding: chunked\r\n")
         if (length != null && !r.chunked) head.append("Content-Length: ").append(length).append("\r\n")
-        head.append("Connection: close\r\n")
-            .append("X-Content-Type-Options: nosniff\r\n")
+        if (gzipped != null) {
+            head.append("Content-Encoding: gzip\r\n")
+            if (r.headers.keys.none { it.equals("vary", ignoreCase = true) }) {
+                head.append("Vary: Accept-Encoding\r\n")
+            }
+        }
+        if (keepOpen) {
+            head.append("Connection: keep-alive\r\n")
+                .append("Keep-Alive: timeout=").append(KEEP_ALIVE_TIMEOUT_MS / 1000)
+                .append(", max=").append(KEEP_ALIVE_MAX_REQUESTS).append("\r\n")
+        } else {
+            head.append("Connection: close\r\n")
+        }
+        head.append("X-Content-Type-Options: nosniff\r\n")
         if ("Cache-Control" !in r.headers) head.append("Cache-Control: no-store\r\n")
         for ((k, v) in r.headers) head.append(k).append(": ").append(v).append("\r\n")
         head.append("\r\n")
@@ -287,7 +356,7 @@ class Http(
         // Preserve buffering for ordinary downloads and existing dashboard streams.
         if (r.streamAuthorized == null && !r.chunked) {
             buffered.write(head.toString().toByteArray())
-            if (r.stream != null) r.stream.invoke(buffered) else buffered.write(r.body)
+            if (r.stream != null) r.stream.invoke(buffered) else buffered.write(payload)
             buffered.flush()
             return
         }
@@ -316,7 +385,7 @@ class Http(
             writingSince.set(System.nanoTime())
             buffered.write(head.toString().toByteArray()); buffered.flush()
             writingSince.set(0)
-            if (r.stream != null) r.stream.invoke(sink) else sink.write(r.body)
+            if (r.stream != null) r.stream.invoke(sink) else sink.write(payload)
             if (r.chunked) buffered.write("0\r\n\r\n".toByteArray())
             buffered.flush()
         } finally { lease?.cancel(false) }
@@ -355,6 +424,12 @@ private const val MAX_BODY = 1 shl 20
 /** Body limit for routes that answer before the caller has authenticated (login, pairing, hooks lobby). */
 const val PRE_AUTH_BODY = 16 * 1024
 private const val BODY_BASE_SECONDS = 10L
+private const val KEEP_ALIVE_TIMEOUT_MS = 10_000
+private const val KEEP_ALIVE_MAX_REQUESTS = 64
+
+private val METHOD_RE = Regex("[A-Z]+")
+private val HEADER_NAME_RE = Regex("[a-z0-9!#$%&'*+.^_`|~-]+")
+private val DIGITS_RE = Regex("[0-9]+")
 
 /** The declared body is bigger than the route accepts; answered with 413 before reading anything. */
 class PayloadTooLarge : IOException("body too large")

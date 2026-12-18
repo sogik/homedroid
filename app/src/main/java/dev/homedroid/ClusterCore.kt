@@ -136,6 +136,9 @@ fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").diges
  */
 object ClusterTls {
     private val PROTOCOLS = arrayOf("TLSv1.3", "TLSv1.2")
+    private const val MAX_PINNED_CONTEXTS = 64
+    private val pinnedContexts = java.util.concurrent.ConcurrentHashMap<String, SSLContext>()
+    private val contextLock = Any()
 
     private class KeyManager(private val id: ClusterIdentity) : X509ExtendedKeyManager() {
         override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(ALIAS)
@@ -179,10 +182,31 @@ object ClusterTls {
         (socket.session.peerCertificates.firstOrNull() as? X509Certificate)?.let(ClusterIdentity::fingerprint)
     } catch (_: Exception) { null }
 
+    /** Reuses one TLS client context per (local identity, pinned peer) so TLS session resumption works. */
+    internal fun clientContextFor(id: ClusterIdentity, pin: String): SSLContext {
+        val key = "${id.fingerprint}\u0000$pin"
+        pinnedContexts[key]?.let { return it }
+        return synchronized(contextLock) {
+            pinnedContexts[key]?.let { return@synchronized it }
+            if (pinnedContexts.size >= MAX_PINNED_CONTEXTS) pinnedContexts.clear()
+            SSLContext.getInstance("TLS").apply {
+                init(arrayOf(KeyManager(id)), arrayOf(Trust(pin) {}), SecureRandom())
+            }.also { pinnedContexts[key] = it }
+        }
+    }
+
     fun connect(id: ClusterIdentity, host: String, port: Int, pin: String?, timeoutMs: Int = 4000): Pair<SSLSocket, String> {
         var server: String? = null
-        val ctx = SSLContext.getInstance("TLS").apply { init(arrayOf(KeyManager(id)), arrayOf(Trust(pin) { server = it }), SecureRandom()) }
-        val raw = Socket().apply { connect(InetSocketAddress(host, port), timeoutMs); soTimeout = timeoutMs * 2 }
+        val ctx = if (pin != null) {
+            clientContextFor(id, pin)
+        } else {
+            SSLContext.getInstance("TLS").apply { init(arrayOf(KeyManager(id)), arrayOf(Trust(null) { server = it }), SecureRandom()) }
+        }
+        val raw = Socket().apply {
+            tcpNoDelay = true
+            connect(InetSocketAddress(host, port), timeoutMs)
+            soTimeout = timeoutMs * 2
+        }
         val socket = try {
             (ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket).apply {
                 enabledProtocols = PROTOCOLS.filter { it in supportedProtocols }.toTypedArray()
@@ -193,7 +217,16 @@ object ClusterTls {
             raw.close()
             throw e
         }
-        return socket to (server ?: throw IOException("no server certificate"))
+        val fp = server ?: clientFingerprint(socket)
+        if (fp == null) {
+            socket.close()
+            throw IOException("no server certificate")
+        }
+        if (pin != null && fp != pin) {
+            socket.close()
+            throw CertificateException("this is not the phone that was paired")
+        }
+        return socket to fp
     }
 
     private const val ALIAS = "node"

@@ -66,13 +66,17 @@ class Cluster(context: Context, private val route: (Request, Peer) -> Response) 
         pool.shutdownNow()
     }
 
+    private val appVersion: String by lazy {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+    }
+
     private fun self() = JSONObject().put("id", state.id).put("name", name).put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
         .put("version", version()).put("protocol", ClusterState.PROTOCOL).put("port", ClusterState.PORT)
 
-    private fun version() = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+    private fun version() = appVersion
 
     /** This phone as other members should record it. */
-    private fun selfMember() = self().put("fingerprint", identity.fingerprint).put("address", Device(ctx).ips.firstOrNull() ?: "")
+    private fun selfMember() = self().put("fingerprint", identity.fingerprint).put("address", Device.snapshot(ctx).ips.firstOrNull() ?: "")
 
     // --- the cluster port -----------------------------------------------------------------
 
@@ -386,8 +390,8 @@ class Cluster(context: Context, private val route: (Request, Peer) -> Response) 
         @Volatile var instance: Cluster? = null
             private set
 
-        private val FORWARD = listOf("content-type", "range", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version")
-        private val RETURN = listOf("content-range", "accept-ranges", "content-disposition", "content-security-policy", "cache-control",
+        private val FORWARD = listOf("content-type", "accept-encoding", "range", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version")
+        private val RETURN = listOf("content-encoding", "vary", "content-range", "accept-ranges", "content-disposition", "content-security-policy", "cache-control",
             "x-frame", "retry-after", "upgrade", "connection", "sec-websocket-accept",
             "x-homedroid-model", "x-homedroid-where", "x-homedroid-note")
 

@@ -145,7 +145,13 @@ class Apps(ctx: Context, private val paths: Paths) {
     fun fileNotice(app: AppDef, alpineRoot: File, mask: Boolean = false): String? {
         val text = app.noticeText ?: return null
         if (app.noticeFields.isEmpty()) return null
-        return NoticeCore.render(text, app.noticeFields, mask) { SecretFileCore.read(alpineRoot, dataDir(app), it.path, it.pattern) }
+        return NoticeCore.render(text, app.noticeFields, mask) {
+            if (mask) {
+                if (SecretFileCore.hasValid(alpineRoot, dataDir(app), it.path, it.pattern)) NoticeCore.MASK else null
+            } else {
+                SecretFileCore.read(alpineRoot, dataDir(app), it.path, it.pattern)
+            }
+        }
     }
 
     fun markInstalled(app: AppDef, on: Boolean) {

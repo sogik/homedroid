@@ -42,6 +42,12 @@ class Device(ctx: Context) {
     val hot get() = batteryTempC >= 45f
 
     companion object {
+        private val snapshotCache = TtlCache<Device>(ttlMs = 2_000L)
+
+        /** Cached device snapshot shared across concurrent dashboard/cluster polls within 2 s. */
+        fun snapshot(ctx: Context): Device =
+            snapshotCache.get(SystemClock.elapsedRealtime()) { Device(ctx) }
+
         /** An address for another device on the LAN, rather than the first up interface. */
         fun dashboardIpv4(ctx: Context): String? {
             val links = runCatching {

@@ -27,7 +27,7 @@ class Dashboard(private val ctx: Context) {
     private val ssh = SshAdmin(paths, alpine)
     private val auth = AuthSecurity(cfg.dashboardAuth, persist = { cfg.dashboardAuth = it })
     // Room for live views and downloads forwarded to other phones, which hold a thread each.
-    private val http = Http(cfg.dashboardPort, threads = 32, handler = ::handle)
+    private val http = Http(cfg.dashboardPort, threads = 32, keepAlive = true, handler = ::handle)
     private val cluster = Cluster(ctx) { r, peer -> route(r, peer) }
     private val network = NetworkTools(ctx, paths)
     private val ai = Ai(ctx)
@@ -43,6 +43,12 @@ class Dashboard(private val ctx: Context) {
     private val firewall: Firewall = Firewall(ctx) { domains.apply() }
     private val domains: Domains = Domains(ctx, paths, deploys, apps) { firewall.rules }
     private val ddns = Ddns(ctx)
+    private val appVersion: String by lazy {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+    }
+    private val pageEtag: String by lazy {
+        "\"${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}\""
+    }
     private val backups = Backups(ctx)
     private val portForwards = PortForwards(ctx, { apps.catalog.map { it.port }.toSet() + cfg.sshPort + cfg.dashboardPort + cfg.webPort }, { firewall.rules })
     private val uiPrefs = UiPrefs(java.io.File(paths.root, "ui-prefs.json"))
@@ -176,12 +182,14 @@ class Dashboard(private val ctx: Context) {
      * is updated, so browsers usually get a 304 instead of the page.
      */
     private fun page(r: Request): Response {
-        val etag = "\"${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}\""
+        val etag = pageEtag
         val headers = SECURITY_HEADERS + mapOf("ETag" to etag, "Cache-Control" to "no-cache", "Vary" to "Accept-Encoding")
         if (r.headers["if-none-match"] == etag) return Response(304, ByteArray(0), "text/html; charset=utf-8", headers)
-        val gzip = r.headers["accept-encoding"].orEmpty().contains("gzip")
+        val gzip = HttpOptimizationCore.acceptsGzip(r.headers["accept-encoding"])
         return Response(
-            200, if (gzip) pageGzip else pageRaw, "text/html; charset=utf-8",
+            200,
+            if (gzip) pageGzip else ctx.assets.open("dashboard.html").use { it.readBytes() },
+            "text/html; charset=utf-8",
             if (gzip) headers + ("Content-Encoding" to "gzip") else headers,
         )
     }
@@ -192,33 +200,40 @@ class Dashboard(private val ctx: Context) {
     private fun vendor(r: Request): Response {
         val name = r.path.removePrefix("/vendor/")
         if (name !in VENDOR) return Response.error(404, "not found")
+        val type = when { name.endsWith(".woff2") -> "font/woff2"; name.endsWith(".css") -> "text/css"; else -> "text/javascript" }
+        // WOFF2 is already Brotli-compressed; serving raw avoids wasted CPU and heap in vendorCache.
+        if (name.endsWith(".woff2")) {
+            val raw = vendorCache.getOrPut(name) { ctx.assets.open("vendor/$name").use { it.readBytes() } }
+            return Response(200, raw, type, mapOf("Cache-Control" to "max-age=2592000, immutable"))
+        }
         val gz = vendorCache.getOrPut(name) {
             java.io.ByteArrayOutputStream().also { out ->
                 java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
             }.toByteArray()
         }
-        val type = when { name.endsWith(".woff2") -> "font/woff2"; name.endsWith(".css") -> "text/css"; else -> "text/javascript" }
         val headers = mapOf("Cache-Control" to "max-age=2592000, immutable", "Vary" to "Accept-Encoding")
-        return if (r.headers["accept-encoding"].orEmpty().contains("gzip")) Response(200, gz, type, headers + ("Content-Encoding" to "gzip"))
+        return if (HttpOptimizationCore.acceptsGzip(r.headers["accept-encoding"])) Response(200, gz, type, headers + ("Content-Encoding" to "gzip"))
         else Response(200, ctx.assets.open("vendor/$name").use { it.readBytes() }, type, headers)
     }
 
     /** Bundled guide screenshots and module logos change only with the app. */
     private fun pngAsset(directory: String, name: String): Response {
-        if (!Regex("[a-z0-9-]+\\.png").matches(name)) return Response.error(404, "not found")
+        if (!PNG_ASSET_RE.matches(name)) return Response.error(404, "not found")
         val bytes = try {
             ctx.assets.open("$directory/$name").use { it.readBytes() }
         } catch (_: java.io.IOException) {
             return Response.error(404, "not found")
         }
-        return Response(200, bytes, "image/png", mapOf("Cache-Control" to "max-age=86400"))
+        return Response(200, bytes, "image/png", mapOf("Cache-Control" to "max-age=86400", "ETag" to pageEtag))
     }
 
-    private val pageRaw by lazy { ctx.assets.open("dashboard.html").use { it.readBytes() } }
     private val sharePage by lazy { ctx.assets.open("direct-share.html").use { it.readBytes() } }
     private val shareScript by lazy { ctx.assets.open("direct-share.js").use { it.readBytes() } }
+    /** Stream directly into GZIP so the 1.3 MB uncompressed dashboard.html is never pinned in RAM. */
     private val pageGzip by lazy {
-        java.io.ByteArrayOutputStream().also { out -> java.util.zip.GZIPOutputStream(out).use { it.write(pageRaw) } }.toByteArray()
+        java.io.ByteArrayOutputStream(400 * 1024).also { out ->
+            java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("dashboard.html").use { it.copyTo(z) } }
+        }.toByteArray()
     }
 
     /** The API itself; [peer] is set when another phone in the cluster sent the request. */
@@ -396,7 +411,7 @@ class Dashboard(private val ctx: Context) {
     // --- views --------------------------------------------------------------------------
 
     private fun status(): JSONObject {
-        val d = Device(ctx)
+        val d = Device.snapshot(ctx)
         return JSONObject()
             .put("model", d.model)
             .put("android", d.android)
@@ -411,7 +426,7 @@ class Dashboard(private val ctx: Context) {
             .put("ips", jsonArray(d.ips))
             .put("uptime", d.uptimeS)
             .put("running", ServerService.running)
-            .put("version", ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
+            .put("version", appVersion)
             .put("metrics", Metrics.sample(ctx))
             .put("node", JSONObject().put("id", cluster.state.id).put("name", cluster.name))
     }
@@ -426,16 +441,16 @@ class Dashboard(private val ctx: Context) {
 
     private fun daemon(name: String) = ServerService.supervisor?.daemons?.firstOrNull { it.spec.name == name }
 
-    private fun serviceJson(o: JSONObject, name: String): JSONObject {
-        val d = daemon(name)
+    private fun serviceJson(o: JSONObject, name: String, daemons: Map<String, Supervisor.Daemon>? = null): JSONObject {
+        val d = if (daemons != null) daemons[name] else daemon(name)
         o.put("state", SupervisorCore.aggregateAppState(listOf(d?.state?.name?.lowercase())))
         if (d != null) o.put("restarts", d.restarts)
         return o
     }
 
     /** Aggregate state of an app's processes: the least healthy one wins. */
-    private fun appState(o: JSONObject, a: AppDef): JSONObject {
-        val ds = a.serviceNames.map(::daemon)
+    private fun appState(o: JSONObject, a: AppDef, daemons: Map<String, Supervisor.Daemon>? = null): JSONObject {
+        val ds = a.serviceNames.map { name -> if (daemons != null) daemons[name] else daemon(name) }
         o.put("state", SupervisorCore.aggregateAppState(ds.map { it?.state?.name?.lowercase() }))
         if (ds.any { it != null }) o.put("restarts", ds.filterNotNull().sumOf { it.restarts })
         return o
@@ -443,6 +458,10 @@ class Dashboard(private val ctx: Context) {
 
     /** Every module the user can add or remove: built-ins and catalog apps. */
     private fun modules(): JSONObject {
+        val daemonsByName = ServerService.supervisor?.daemons.orEmpty().associateBy { it.spec.name }
+        val installedApps = apps.installed()
+        val installedIds = installedApps.mapTo(HashSet(installedApps.size)) { it.id }
+        val sharedByKey = installedApps.filter { it.storageShared != null }.groupBy { it.storageKey }
         val core = jsonArray(CORE.map { m ->
             serviceJson(
                 JSONObject()
@@ -455,10 +474,16 @@ class Dashboard(private val ctx: Context) {
                     .put("enabled", coreEnabled(m.id))
                     .apply { if (m.id == "tailscale") put("tailscale", tailscaleJson()) },
                 m.service,
+                daemonsByName,
             )
         })
         val catalog = jsonArray(apps.catalog.map { a ->
-            val installed = apps.isInstalled(a)
+            val installed = a.id in installedIds
+            val sharedWith = if (a.storageShared != null) {
+                sharedByKey[a.storageKey].orEmpty().filter { it.id != a.id }.map { it.name }
+            } else {
+                emptyList()
+            }
             val o = JSONObject()
                 .put("id", a.id)
                 .put("name", a.name)
@@ -472,7 +497,7 @@ class Dashboard(private val ctx: Context) {
                 .put("enabled", !cfg.isDisabled(a.id))
                 .put("storageLabel", a.storageLabel ?: JSONObject.NULL)
                 .put("storageDir", cfg.storageDir(a) ?: JSONObject.NULL)
-                .put("sharedWith", jsonArray(apps.sharing(a).map { it.name }))
+                .put("sharedWith", jsonArray(sharedWith))
                 .put("startAfterCatalog", jsonArray(a.after))
                 .put("startAfterUser", jsonArray(cfg.startAfter(a.id)))
                 .put("setupNotice", SetupNoticeCore.visible(a.setupNotice, installed, apps.dataDir(a)))
@@ -489,7 +514,7 @@ class Dashboard(private val ctx: Context) {
             }
             // Suppress a stale EULA log notice once the EULA has been accepted on disk.
             if (!(a.id == "minecraft" && mcState?.eula == true)) {
-                a.serviceNames.mapNotNull(::daemon).lastOrNull()?.let { d ->
+                a.serviceNames.mapNotNull(daemonsByName::get).lastOrNull()?.let { d ->
                     a.noticePattern?.let { p ->
                         d.log.tail(400).asReversed().firstNotNullOfOrNull { l -> p.find(l) }?.let { m ->
                             o.put("notice", a.noticeText.orEmpty().replace("$1", m.groupValues.getOrElse(1) { "" }))
@@ -501,7 +526,7 @@ class Dashboard(private val ctx: Context) {
             // real text comes from GET /api/modules/<id>/notice when the user asks for it.
             if (installed && !cfg.isDisabled(a.id)) apps.fileNotice(a, alpine.root, mask = true)?.let { o.put("notice", it).put("hasLoginNotice", true) }
             o.put("services", jsonArray(a.serviceNames))
-            appState(o, a)
+            appState(o, a, daemonsByName)
         })
         core.put(JSONObject().put("id", "camera").put("name", "IPCam")
             .put("description", "Remote photos, video, flash, microphone and speaker announcements. Enable access in the phone app.")
@@ -542,16 +567,15 @@ class Dashboard(private val ctx: Context) {
         }
         return JSONObject().put("core", core).put("apps", catalog).put("job", job())
             .put("updateChecking", AppUpdates.checking)
-            .put("alpineMigration", alpineMigrationJson())
+            .put("alpineMigration", alpineMigrationJson(installedApps))
     }
 
     /**
      * Whether the next apk update moves Alpine to a newer release branch. Reads only the small
      * local repositories file (no network, no proot), so it is safe in the polled status.
      */
-    private fun alpineMigrationJson(): JSONObject {
+    private fun alpineMigrationJson(installed: List<AppDef> = apps.installed()): JSONObject {
         val pending = alpine.migrationPending()
-        val installed = apps.installed()
         return JSONObject()
             .put("pending", pending)
             .put("from", if (pending) alpine.branch() ?: JSONObject.NULL else JSONObject.NULL)
@@ -1326,6 +1350,7 @@ class Dashboard(private val ctx: Context) {
     private class Core(val id: String, val name: String, val description: String, val port: Int, val service: String)
 
     companion object {
+        private val PNG_ASSET_RE = Regex("[a-z0-9-]+\\.png")
         @Volatile private var phoneInstance: Dashboard? = null
 
         /** Issue a normal session only after our own HTTP listener has started. */

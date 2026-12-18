@@ -171,20 +171,24 @@ class Oci(
     companion object {
         const val CONFIG_FILE = ".homedroid-image.json"
         const val META_FILE = ".homedroid-image-meta.json"
+        private val installedRefCache = StatFileCache<String?>()
 
         /** Persists pulled image ref and resolved manifest/config digest alongside [CONFIG_FILE]. */
         fun writeMeta(dir: File, ref: String, digest: String) {
-            File(dir, META_FILE).writeText(JSONObject().put("ref", ref).put("digest", digest).toString())
+            val file = File(dir, META_FILE)
+            file.writeText(JSONObject().put("ref", ref).put("digest", digest).toString())
+            installedRefCache.invalidate(file)
         }
 
         /** The image reference recorded when [rootfs] was pulled, or null for older installs. */
         fun installedRef(rootfs: File): String? {
             val f = File(rootfs, META_FILE)
-            if (!f.isFile) return null
-            return try {
-                JSONObject(f.readText()).optString("ref").ifEmpty { null }
-            } catch (_: Exception) {
-                null
+            return installedRefCache.get(f) { file ->
+                try {
+                    JSONObject(file.readText()).optString("ref").ifEmpty { null }
+                } catch (_: Exception) {
+                    null
+                }
             }
         }
 
