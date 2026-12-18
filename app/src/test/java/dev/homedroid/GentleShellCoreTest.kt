@@ -48,7 +48,7 @@ class GentleShellCoreTest {
         assertEquals("/bin/sh", withPhone[0])
         assertEquals("-ec", withPhone[1])
         assertTrue(withPhone[2].contains("GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale"))
-        assertTrue(withPhone[2].contains("sshd_homedroid.conf"))
+        assertFalse("the server script must not start sshd itself (pgrep self-match)", withPhone[2].contains("sshd_homedroid.conf"))
         assertTrue(withPhone[2].contains("--tcp=${GentleShellCore.SSH_BRIDGE_PORT} tcp://127.0.0.1:${GentleShellCore.SSH_BRIDGE_PORT}"))
         assertTrue(withPhone[2].contains("web-prefix"))
         assertTrue(withPhone[2].contains("--https=8443 --set-path=/ \"http://127.0.0.1:47472\$P\""))
@@ -59,6 +59,13 @@ class GentleShellCoreTest {
         assertTrue(localOnly[2].endsWith("exec \"\$bin\" run"))
         assertFalse(localOnly[2].contains("--web="))
         assertFalse(localOnly[2].contains("--https=8443"))
+    }
+
+    @Test fun sshBridgeRunsInForegroundForTheSupervisor() {
+        val cmd = GentleShellCore.sshBridgeCommand()
+        assertEquals("/bin/sh", cmd[0])
+        assertTrue(cmd[2].endsWith("exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_homedroid.conf"))
+        assertFalse(cmd[2].contains("pgrep"))
     }
 
     @Test fun stripGenericTailscaleRouteRemovesOnlyGentleShellServerEntry() {
