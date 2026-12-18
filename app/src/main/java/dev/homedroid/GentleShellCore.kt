@@ -21,9 +21,24 @@ object GentleShellCore {
      * Command to run the optional gentle-shell-server daemon inside Alpine.
      * Wires `GENTLE_SHELL_TAILSCALE` to Homedroid's tailscaled socket so both `--tailnet`
      * remote access (port 47471) and `--web=47472` phone access resolve this phone's tailnet host.
+     * When [phoneAccess] is true, also maps Tailscale Serve HTTPS `:8443` (`/` and `$P`) to
+     * `http://127.0.0.1:47472$P` using `/root/.local/state/gentle-shell-server/web-prefix`.
      */
     fun serverCommand(phoneAccess: Boolean = false): List<String> {
         val flags = if (phoneAccess) "--tailnet --web=$SERVER_PORT" else "--tailnet"
+        val mapPhoneRoute = if (phoneAccess) {
+            "  (\n" +
+                "    j=0; while [ ! -s /root/.local/state/gentle-shell-server/web-prefix ] && [ \"\$j\" -lt 40 ]; do sleep 0.5; j=\$((j + 1)); done\n" +
+                "    prefix=\$(cat /root/.local/state/gentle-shell-server/web-prefix 2>/dev/null | tr -d '\\r\\n')\n" +
+                "    if [ -n \"\$prefix\" ]; then\n" +
+                "      P=\"/\${prefix#/}\"\n" +
+                "      /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=\"\$P\" \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1 || true\n" +
+                "      /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=/ \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1 || true\n" +
+                "    fi\n" +
+                "  ) &\n"
+        } else {
+            ""
+        }
         return listOf(
             "/bin/sh",
             "-ec",
@@ -41,6 +56,7 @@ object GentleShellCore {
                 "TS\n" +
                 "  chmod 755 /tmp/homedroid-tailscale\n" +
                 "  export GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale\n" +
+                mapPhoneRoute +
                 "fi\n" +
                 "exec \"\$bin\" run $flags",
         )
@@ -71,22 +87,13 @@ object GentleShellCore {
     }
 
     /**
-     * Adds or removes the Tailscale Serve route `https:8443 -> 127.0.0.1:47472` for
-     * `gentle-shell-server` inside `Config.tailscaleAppRoutes`, preserving all other routes.
+     * Removes any generic `gentle-shell-server` entry from `Config.tailscaleAppRoutes` so
+     * `TailscaleServeCore` does not clobber the secret-path `:8443` Serve route mapped by
+     * [serverCommand], while preserving all other app routes.
      */
-    fun syncTailscaleRoute(existingRoutesJson: String, enablePhoneAccessRoute: Boolean): String {
+    fun stripGenericTailscaleRoute(existingRoutesJson: String): String {
         val kept = TailscaleServeCore.parseRoutes(existingRoutesJson)
             .filterNot { it.app == SERVER_DAEMON }
-        val updated = if (enablePhoneAccessRoute) {
-            kept + TailscaleServeCore.Route(
-                app = SERVER_DAEMON,
-                mode = "tailnet",
-                port = SERVER_PORT,
-                listen = PHONE_ACCESS_HTTPS_PORT,
-            )
-        } else {
-            kept
-        }
-        return TailscaleServeCore.routesJson(updated.sortedBy { it.app })
+        return TailscaleServeCore.routesJson(kept.sortedBy { it.app })
     }
 }

@@ -701,14 +701,10 @@ class Dashboard(private val ctx: Context) {
         }
         cfg.gentleShellServerEnabled = settings.serverEnabled
         cfg.gentleShellPhoneAccess = settings.phoneAccess
-        val nextRoutes = GentleShellCore.syncTailscaleRoute(
-            cfg.tailscaleAppRoutes,
-            settings.serverEnabled && settings.phoneAccess,
-        )
-        val routesChanged = nextRoutes != cfg.tailscaleAppRoutes
-        if (routesChanged) cfg.tailscaleAppRoutes = nextRoutes
+        val cleanedRoutes = GentleShellCore.stripGenericTailscaleRoute(cfg.tailscaleAppRoutes)
+        if (cleanedRoutes != cfg.tailscaleAppRoutes) cfg.tailscaleAppRoutes = cleanedRoutes
         ServerService.reconcile(ctx)
-        if (routesChanged && cfg.tailscaleEnabled) {
+        if (!(settings.serverEnabled && settings.phoneAccess) && cfg.tailscaleEnabled) {
             Thread({ Tailscale(paths, cfg).apply() }, "homedroid-gs-tailscale").start()
         }
         return Response.json(

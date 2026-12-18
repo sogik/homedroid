@@ -1372,7 +1372,7 @@
     "run": [
       "/bin/sh",
       "-ec",
-      "mkdir -p /root/.openmausbot\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\nexec \"$bin\" serve --no-pair --tailscale"
+      "mkdir -p /root/.openmausbot /tmp/homedroid-ts-bin\nif [ -x /usr/local/lib/homedroid/bin/tailscale ]; then\n  i=0; while [ ! -S /run/homedroid-tailscale/tailscaled.sock ] && [ \"$i\" -lt 30 ]; do sleep 0.5; i=$((i + 1)); done\n  cat > /tmp/homedroid-ts-bin/tailscale <<'TS'\n#!/bin/sh\nexec /usr/local/lib/homedroid/bin/tailscale --socket=/run/homedroid-tailscale/tailscaled.sock \"$@\"\nTS\n  chmod 755 /tmp/homedroid-ts-bin/tailscale\n  export PATH=\"/tmp/homedroid-ts-bin:$PATH\"\nfi\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\nexec \"$bin\" serve --no-pair --tailscale"
     ],
     "env": {
       "HOME": "/root",

@@ -43,35 +43,32 @@ class GentleShellCoreTest {
         }
     }
 
-    @Test fun serverCommandConfiguresTailnetAndOptionalPhoneAccess() {
+    @Test fun serverCommandConfiguresTailnetAndOptionalSecretPathPhoneAccess() {
         val withPhone = GentleShellCore.serverCommand(phoneAccess = true)
         assertEquals("/bin/sh", withPhone[0])
         assertEquals("-ec", withPhone[1])
         assertTrue(withPhone[2].contains("GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale"))
+        assertTrue(withPhone[2].contains("web-prefix"))
+        assertTrue(withPhone[2].contains("--https=8443 --set-path=/ \"http://127.0.0.1:47472\$P\""))
         assertTrue(withPhone[2].contains("run --tailnet --web=${GentleShellCore.SERVER_PORT}"))
 
         val tailnetOnly = GentleShellCore.serverCommand(phoneAccess = false)
         assertTrue(tailnetOnly[2].contains("run --tailnet"))
         assertFalse(tailnetOnly[2].contains("--web="))
+        assertFalse(tailnetOnly[2].contains("--https=8443"))
     }
 
-    @Test fun syncTailscaleRouteAddsAndRemovesPhoneAccessWithoutTouchingOtherApps() {
+    @Test fun stripGenericTailscaleRouteRemovesOnlyGentleShellServerEntry() {
         val initial = TailscaleServeCore.routesJson(
-            listOf(TailscaleServeCore.Route("jellyfin", "tailnet", 8096, 8096))
+            listOf(
+                TailscaleServeCore.Route("jellyfin", "tailnet", 8096, 8096),
+                TailscaleServeCore.Route(GentleShellCore.SERVER_DAEMON, "tailnet", 47472, 8443),
+            )
         )
-        val added = GentleShellCore.syncTailscaleRoute(initial, enablePhoneAccessRoute = true)
-        val routes = TailscaleServeCore.parseRoutes(added)
-        assertEquals(2, routes.size)
-        assertEquals(TailscaleServeCore.Route("jellyfin", "tailnet", 8096, 8096), routes.first { it.app == "jellyfin" })
-        assertEquals(
-            TailscaleServeCore.Route(GentleShellCore.SERVER_DAEMON, "tailnet", 47472, 8443),
-            routes.first { it.app == GentleShellCore.SERVER_DAEMON },
-        )
-
-        val removed = GentleShellCore.syncTailscaleRoute(added, enablePhoneAccessRoute = false)
+        val cleaned = GentleShellCore.stripGenericTailscaleRoute(initial)
         assertEquals(
             listOf(TailscaleServeCore.Route("jellyfin", "tailnet", 8096, 8096)),
-            TailscaleServeCore.parseRoutes(removed),
+            TailscaleServeCore.parseRoutes(cleaned),
         )
     }
 }
