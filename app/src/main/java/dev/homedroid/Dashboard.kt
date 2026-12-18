@@ -294,6 +294,12 @@ class Dashboard(private val ctx: Context) {
             r.method == "POST" && seg == listOf("deploys") -> createDeploy(r)
             r.method == "POST" && seg.size == 3 && seg[0] == "deploys" -> deployAction(seg[1], seg[2])
             r.method == "DELETE" && seg.size == 2 && seg[0] == "deploys" -> deleteDeploy(seg[1])
+            r.method == "GET" && seg == listOf("stacks") -> Response.json(stacksJson())
+            r.method == "POST" && seg == listOf("stacks") -> createStack(r)
+            r.method == "PUT" && seg.size == 2 && seg[0] == "stacks" -> updateStack(seg[1], r)
+            r.method == "POST" && seg.size == 3 && seg[0] == "stacks" && seg[2] == "toggle" -> toggleStack(seg[1], r)
+            r.method == "POST" && seg.size == 3 && seg[0] == "stacks" && seg[2] == "pull" -> pullStack(seg[1])
+            r.method == "DELETE" && seg.size == 2 && seg[0] == "stacks" -> deleteStack(seg[1], r)
             seg.firstOrNull() == "db" -> databases.handle(r, seg.drop(1).filter { it.isNotEmpty() })
             seg.firstOrNull() == "docs" -> databases.handleDocs(r, seg.drop(1).filter { it.isNotEmpty() })
             seg[0] == "files" -> files.handle(r, seg.drop(1).filter { it.isNotEmpty() })
@@ -652,6 +658,79 @@ class Dashboard(private val ctx: Context) {
         alpineMigrationRefusal(apps.catalog.filter { it.id in ids }, r.json())?.let { return it }
         ServerService.updateAll(ctx, ids)
         return Response.json(JSONObject().put("ok", true).put("ids", jsonArray(ids)))
+    }
+
+    private fun stacksJson(): JSONObject {
+        val stacks = ComposeStacks(ctx, paths)
+        val arr = org.json.JSONArray()
+        for (st in stacks.all()) {
+            val o = ComposeCore.toJson(st)
+            val svcArr = o.getJSONArray("services")
+            for (i in 0 until svcArr.length()) {
+                val sObj = svcArr.getJSONObject(i)
+                val svcName = sObj.getString("name")
+                val dName = ComposeCore.daemonName(st.id, svcName)
+                val d = daemon(dName)
+                sObj.put("daemon", dName)
+                sObj.put("state", d?.state?.name?.lowercase() ?: "stopped")
+                sObj.put("restarts", d?.restarts ?: 0)
+            }
+            arr.put(o)
+        }
+        return JSONObject().put("stacks", arr).put("job", job())
+    }
+
+    private fun createStack(r: Request): Response {
+        val b = r.json()
+        val name = b.optString("name", "").trim()
+        val yaml = b.optString("yaml", "")
+        val stack = try {
+            ComposeStacks(ctx, paths).create(name, yaml)
+        } catch (e: IllegalArgumentException) {
+            return Response.error(400, e.message ?: "Invalid compose.yaml")
+        }
+        ServerService.deployStack(ctx, stack.id, forcePull = false)
+        return Response.json(JSONObject().put("ok", true).put("stack", ComposeCore.toJson(stack)))
+    }
+
+    private fun updateStack(id: String, r: Request): Response {
+        val b = r.json()
+        val yaml = b.optString("yaml", "")
+        val name = b.optString("name", "").takeIf { it.isNotBlank() }
+        val stack = try {
+            ComposeStacks(ctx, paths).update(id, yaml, name)
+        } catch (e: NoSuchElementException) {
+            return Response.error(404, e.message ?: "Unknown stack")
+        } catch (e: IllegalArgumentException) {
+            return Response.error(400, e.message ?: "Invalid compose.yaml")
+        }
+        ServerService.deployStack(ctx, stack.id, forcePull = false)
+        return Response.json(JSONObject().put("ok", true).put("stack", ComposeCore.toJson(stack)))
+    }
+
+    private fun toggleStack(id: String, r: Request): Response {
+        val b = r.json()
+        val enabled = b.opt("enabled") as? Boolean ?: return Response.error(400, "enabled must be true or false")
+        val stack = try {
+            ComposeStacks(ctx, paths).setEnabled(id, enabled)
+        } catch (e: NoSuchElementException) {
+            return Response.error(404, e.message ?: "Unknown stack")
+        }
+        ServerService.reconcile(ctx)
+        return Response.json(JSONObject().put("ok", true).put("enabled", stack.enabled))
+    }
+
+    private fun pullStack(id: String): Response {
+        ComposeStacks(ctx, paths).get(id) ?: return Response.error(404, "Unknown stack $id")
+        ServerService.deployStack(ctx, id, forcePull = true)
+        return Response.ok()
+    }
+
+    private fun deleteStack(id: String, r: Request): Response {
+        ComposeStacks(ctx, paths).get(id) ?: return Response.error(404, "Unknown stack $id")
+        val deleteData = r.query["deleteData"] == "1"
+        ServerService.removeStack(ctx, id, deleteData = deleteData)
+        return Response.ok()
     }
 
     /** The Paper server's settings in the Minecraft folder, for the module card's server dialog. */
