@@ -20,7 +20,7 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.equal(app.port, 8799);
   assert.equal(app.openable, false);
   assert.deepEqual(app.arches, ['arm64', 'amd64']);
-  assert.deepEqual(app.update, {kind: 'manual'});
+  assert.deepEqual(app.update, {kind: 'npm', package: 'openmausbot'});
   assert.deepEqual(app.data, ['/root/.openmausbot']);
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.match(app.install, /npm install -g --force openmausbot@latest/);
@@ -36,7 +36,7 @@ test('gentle-shell catalog module installs gentle-shell, engram and optional gen
   assert.equal(app.port, 7437);
   assert.equal(app.openable, false);
   assert.deepEqual(app.arches, ['arm64', 'amd64']);
-  assert.deepEqual(app.update, {kind: 'manual'});
+  assert.deepEqual(app.update, {kind: 'npm', package: 'gentle-pi'});
   assert.deepEqual(app.data, ['/root/.gentle-shell', '/root/.engram']);
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.equal(app.env.ENGRAM_PORT, '7437');

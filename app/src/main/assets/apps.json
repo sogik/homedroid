@@ -1372,14 +1372,15 @@
     "run": [
       "/bin/sh",
       "-ec",
-      "mkdir -p /root/.openmausbot\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\nexec \"$bin\" serve --no-pair"
+      "mkdir -p /root/.openmausbot\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\npub=\"\"\nif [ -x /usr/local/lib/homedroid/bin/tailscale ] && [ -S /run/homedroid-tailscale/tailscaled.sock ]; then\n  dns=$(/usr/local/lib/homedroid/bin/tailscale --socket=/run/homedroid-tailscale/tailscaled.sock status --json 2>/dev/null | sed -n 's/.*\"DNSName\":\"\\([^\"]*\\)\".*/\\1/p' | head -n1 | sed 's/\\.$//')\n  [ -n \"$dns\" ] && pub=\"https://$dns:8799\"\nfi\nif [ -n \"$pub\" ]; then\n  exec \"$bin\" serve --no-pair --public-url \"$pub\"\nfi\nexec \"$bin\" serve --no-pair"
     ],
     "env": {
       "HOME": "/root",
       "IS_SANDBOX": "1"
     },
     "update": {
-      "kind": "manual"
+      "kind": "npm",
+      "package": "openmausbot"
     }
   },
   {
@@ -1413,7 +1414,8 @@
       "PATH": "/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     },
     "update": {
-      "kind": "manual"
+      "kind": "npm",
+      "package": "gentle-pi"
     }
   }
 ]

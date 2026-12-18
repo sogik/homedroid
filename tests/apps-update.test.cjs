@@ -7,7 +7,7 @@ const fs = require('node:fs');
 
 const catalog = JSON.parse(fs.readFileSync('app/src/main/assets/apps.json', 'utf8'));
 const mediaStack = fs.readFileSync('app/src/main/assets/media-stack.sh', 'utf8');
-const validKinds = new Set(['apk', 'oci', 'stamp', 'pypi', 'manual']);
+const validKinds = new Set(['apk', 'oci', 'stamp', 'pypi', 'npm', 'manual']);
 
 test('every catalog app declares a valid update spec', () => {
   for (const app of catalog) {
@@ -93,6 +93,13 @@ test('pypi apps declare package and venv matching install script', () => {
     assert.ok(app.update.package && /^[a-zA-Z0-9._-]+$/.test(app.update.package), `${app.id} invalid pypi package`);
     assert.ok(app.update.venv && app.update.venv.startsWith('/'), `${app.id} pypi venv must be an absolute guest path`);
     assert.ok(app.install.includes(app.update.venv), `${app.id} install script must create ${app.update.venv}`);
+    assert.ok(app.install.includes(app.update.package), `${app.id} install script must install ${app.update.package}`);
+  }
+});
+
+test('npm apps declare package matching install script', () => {
+  for (const app of catalog.filter(a => a.update.kind === 'npm')) {
+    assert.ok(app.update.package && /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(app.update.package), `${app.id} invalid npm package`);
     assert.ok(app.install.includes(app.update.package), `${app.id} install script must install ${app.update.package}`);
   }
 });
