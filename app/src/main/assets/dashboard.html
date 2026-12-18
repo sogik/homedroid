@@ -4866,7 +4866,7 @@ async function gentleShellSettings() {
   const tsHost = tsMod?.tailscale?.status?.dnsName || '';
   const dlg = $('#modal'), form = $('#modalForm');
   const enabled = Boolean(m.gentleShellServer);
-  const phoneAccess = m.gentleShellPhoneAccess !== false;
+  const phoneAccess = Boolean(m.gentleShellPhoneAccess);
   const hostNote = tsHost
     ? `<div class="hint" style="margin-top:4px">Tailnet host: <code>${esc(tsHost)}</code> · Phone access: <code>https://${esc(tsHost)}:8443</code></div>`
     : `<div class="hint" style="margin-top:4px">Uses this phone's Tailscale hostname automatically once Tailscale is running.</div>`;

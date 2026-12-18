@@ -156,7 +156,7 @@ function createPhone({id, name, model, ips, variant = 'self', online = true, and
       resourcePack: '', resourcePackSha1: '', requireResourcePack: false, resourcePackPrompt: '',
       plugins: [{name: 'EssentialsX.jar', enabled: true, sizeBytes: 2048}, {name: 'WorldEdit.jar', enabled: false, sizeBytes: 1024}]},
     gentleShellServer: false,
-    gentleShellPhoneAccess: true,
+    gentleShellPhoneAccess: false,
     updateChecking: false,
     alpineMigrationPending: self,
     // Per-service runtime state: {state, restarts, startingUntil}
@@ -521,7 +521,7 @@ function modules(p) {
     }
     if (a.installed && def.id === 'gentle-shell') {
       o.gentleShellServer = !!p.gentleShellServer;
-      o.gentleShellPhoneAccess = p.gentleShellPhoneAccess !== false;
+      o.gentleShellPhoneAccess = !!p.gentleShellPhoneAccess;
       o.gentleShellServerRunning = !!(a.enabled && p.gentleShellServer);
     }
     o.services = serviceNames(def);

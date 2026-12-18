@@ -14,6 +14,10 @@ class GentleShellCoreTest {
             GentleShellCore.parseSettings("""{"serverEnabled":true,"phoneAccess":false}"""),
         )
         assertEquals(
+            GentleShellCore.Settings(serverEnabled = true, phoneAccess = false),
+            GentleShellCore.parseSettings("""{"serverEnabled":true}"""),
+        )
+        assertEquals(
             GentleShellCore.Settings(serverEnabled = false, phoneAccess = false),
             GentleShellCore.parseSettings("""{"serverEnabled":false}""", currentPhoneAccess = false),
         )

@@ -334,7 +334,7 @@ class Config(ctx: Context) {
 
     /** Whether gentle-shell-server also exposes phone web access (--web=47472 + Tailscale Serve :8443). */
     var gentleShellPhoneAccess: Boolean
-        get() = prefs.getBoolean("gentle_shell_phone_access", true)
+        get() = prefs.getBoolean("gentle_shell_phone_access", false)
         set(v) = prefs.edit().putBoolean("gentle_shell_phone_access", v).apply()
 
     /** Another SSH server on the phone (Termux's, for one) may already hold 8022. */

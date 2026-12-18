@@ -22,7 +22,7 @@ object GentleShellCore {
      * Wires `GENTLE_SHELL_TAILSCALE` to Homedroid's tailscaled socket so both `--tailnet`
      * remote access (port 47471) and `--web=47472` phone access resolve this phone's tailnet host.
      */
-    fun serverCommand(phoneAccess: Boolean = true): List<String> {
+    fun serverCommand(phoneAccess: Boolean = false): List<String> {
         val flags = if (phoneAccess) "--tailnet --web=$SERVER_PORT" else "--tailnet"
         return listOf(
             "/bin/sh",
@@ -50,7 +50,7 @@ object GentleShellCore {
      * Parses the JSON body of `POST /api/modules/gentle-shell/server`.
      * Requires boolean `serverEnabled`; optional boolean `phoneAccess` defaults to [currentPhoneAccess].
      */
-    fun parseSettings(body: String, currentPhoneAccess: Boolean = true): Settings {
+    fun parseSettings(body: String, currentPhoneAccess: Boolean = false): Settings {
         val json = try {
             JSONObject(body)
         } catch (_: Exception) {
