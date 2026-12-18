@@ -213,4 +213,26 @@ class AppUpdatesCoreTest {
         File(alpine, "opt/homeassistant/pyvenv.cfg").delete()
         assertEquals("2026.10.4" to "3.12", AppUpdatesCore.readPypiInstalled(alpine, "/opt/homeassistant", "homeassistant"))
     }
+
+    @Test fun npmDriverReadsInstalledAndComparesRegistryVersion() {
+        val alpine = tmp.newFolder("alpine-npm")
+        val pkgDir = File(alpine, "usr/local/lib/node_modules/openmausbot").apply { mkdirs() }
+        File(pkgDir, "package.json").writeText("""{"name":"openmausbot","version":"0.1.211"}""")
+        assertEquals("0.1.211", AppUpdatesCore.readNpmInstalled(alpine, "openmausbot"))
+        assertNull(AppUpdatesCore.readNpmInstalled(alpine, "missing-pkg"))
+        assertNull(AppUpdatesCore.readNpmInstalled(alpine, "../escape"))
+
+        val current = AppUpdatesCore.checkNpm("0.1.211", """{"version":"0.1.211"}""", nowSec = 100L)
+        assertEquals(AppUpdatesCore.STATUS_CURRENT, current.status)
+        assertEquals("0.1.211", current.installedVersion)
+        assertEquals("0.1.211", current.availableVersion)
+
+        val outdated = AppUpdatesCore.checkNpm("0.1.210", """{"version":"0.1.211"}""", nowSec = 100L)
+        assertEquals(AppUpdatesCore.STATUS_OUTDATED, outdated.status)
+        assertEquals("0.1.210", outdated.installedVersion)
+        assertEquals("0.1.211", outdated.availableVersion)
+
+        val unknown = AppUpdatesCore.checkNpm(null, """{"version":"0.1.211"}""", nowSec = 100L)
+        assertEquals(AppUpdatesCore.STATUS_UNKNOWN, unknown.status)
+    }
 }

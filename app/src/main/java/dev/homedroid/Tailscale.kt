@@ -107,6 +107,18 @@ class Tailscale(private val p: Paths, private val c: Config) {
                 ?: out.lines().lastOrNull { it.isNotBlank() } ?: "tailscale ${command.first()} failed ($rc)"
             if (!reset) error = error ?: message
         }
+        // Re-apply Gentle Shell Server's secret-path Phone access route (:8443 -> 47472$P)
+        // after serve reset so editing Tailscale routes never wipes Phone access.
+        if (c.gentleShellServerEnabled && c.gentleShellPhoneAccess) {
+            val prefixFile = File(p.root, "alpine/root/.local/state/gentle-shell-server/web-prefix")
+            val rawPrefix = runCatching { prefixFile.takeIf { it.isFile }?.readText()?.trim() }.getOrNull().orEmpty()
+            if (rawPrefix.isNotEmpty()) {
+                val path = "/" + rawPrefix.trimStart('/')
+                val target = "http://127.0.0.1:${GentleShellCore.SERVER_PORT}$path"
+                cli(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=$path", target), 20)
+                cli(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=/", target), 20)
+            }
+        }
         return error
     }
 

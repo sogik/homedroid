@@ -398,6 +398,34 @@ object AppUpdatesCore {
     fun eligibleForUpdateAll(installedIds: List<String>, statuses: Map<String, UpdateInfo>): List<String> =
         installedIds.filter { statuses[it]?.eligible == true }
 
+    fun readNpmInstalled(alpineRoot: File, packageName: String?): String? {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() && !it.contains("..") } ?: return null
+        val candidates = listOf(
+            File(alpineRoot, "usr/local/lib/node_modules/$pkg/package.json"),
+            File(alpineRoot, "usr/lib/node_modules/$pkg/package.json"),
+        )
+        for (file in candidates) {
+            if (!file.isFile) continue
+            val ver = runCatching { JSONObject(file.readText()).optString("version").trim() }.getOrNull()
+            if (!ver.isNullOrEmpty()) return ver
+        }
+        return null
+    }
+
+    fun checkNpm(installedVersion: String?, npmLatestJson: String, nowSec: Long = 0L): UpdateInfo {
+        val inst = installedVersion?.trim()?.ifEmpty { null }
+        val latest = runCatching { JSONObject(npmLatestJson).optString("version").trim() }.getOrNull()?.ifEmpty { null }
+        if (inst == null) return UpdateInfo(STATUS_UNKNOWN, null, latest, checkedAt = nowSec)
+        if (latest == null) return UpdateInfo(STATUS_UNKNOWN, inst, null, checkedAt = nowSec)
+        val outdated = comparePypiVersion(latest, inst) > 0
+        return UpdateInfo(
+            status = if (outdated) STATUS_OUTDATED else STATUS_CURRENT,
+            installedVersion = inst,
+            availableVersion = latest,
+            checkedAt = nowSec,
+        )
+    }
+
     fun selectUpdateAllIds(eligibleIds: List<String>, requestedIds: Set<String>?): List<String> =
         eligibleIds.filter { requestedIds == null || it in requestedIds }
 
