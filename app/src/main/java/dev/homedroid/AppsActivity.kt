@@ -662,11 +662,10 @@ class AppsActivity : MobileActivity() {
             fun applyGentleShellServer(serverOn: Boolean, phoneOn: Boolean, msgRes: Int) {
                 cfg.gentleShellServerEnabled = serverOn
                 cfg.gentleShellPhoneAccess = phoneOn
-                val nextRoutes = GentleShellCore.syncTailscaleRoute(cfg.tailscaleAppRoutes, serverOn && phoneOn)
-                val routesChanged = nextRoutes != cfg.tailscaleAppRoutes
-                if (routesChanged) cfg.tailscaleAppRoutes = nextRoutes
+                val cleanedRoutes = GentleShellCore.stripGenericTailscaleRoute(cfg.tailscaleAppRoutes)
+                if (cleanedRoutes != cfg.tailscaleAppRoutes) cfg.tailscaleAppRoutes = cleanedRoutes
                 ServerService.reconcile(this)
-                if (routesChanged && cfg.tailscaleEnabled) {
+                if (!(serverOn && phoneOn) && cfg.tailscaleEnabled) {
                     Thread({ Tailscale(Paths(this), cfg).apply() }, "homedroid-gs-tailscale").start()
                 }
                 design.snackbar(getString(msgRes))
