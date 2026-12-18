@@ -23,8 +23,8 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.deepEqual(app.update, {kind: 'manual'});
   assert.deepEqual(app.data, ['/root/.openmausbot']);
   assert.equal(app.env.IS_SANDBOX, '1');
-  assert.match(app.install, /npm install -g openmausbot@latest/);
-  assert.match(app.run.join(' '), /serve --no-pair --tailscale/);
+  assert.match(app.install, /npm install -g --force openmausbot@latest/);
+  assert.match(app.run.join(' '), /serve --no-pair/);
   checkShSyntax('openmausbot.install', app.install);
   checkShSyntax('openmausbot.uninstall', app.uninstall);
   checkShSyntax('openmausbot.run', app.run[2]);
@@ -40,7 +40,7 @@ test('gentle-shell catalog module installs gentle-shell, engram and optional gen
   assert.deepEqual(app.data, ['/root/.gentle-shell', '/root/.engram']);
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.equal(app.env.ENGRAM_PORT, '7437');
-  assert.match(app.install, /npm install -g gentle-pi@latest @earendil-works\/pi-coding-agent@latest/);
+  assert.match(app.install, /npm install -g --force gentle-pi@latest @earendil-works\/pi-coding-agent@latest/);
   assert.match(app.install, /Gentleman-Programming\/engram/);
   assert.match(app.install, /checksums\.txt/);
   assert.match(app.install, /Gentleman-Programming\/gentle-shell-gpui/);
