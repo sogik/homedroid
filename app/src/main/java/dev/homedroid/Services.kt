@@ -104,6 +104,7 @@ object Services {
         if (alpine.installed) {
             val deploys = Deploys(ctx, p)
             for (d in deploys.all()) deploys.spec(d, alpine)?.let(::add)
+            for (spec in ComposeStacks(ctx, p).specs(alpine)) add(spec)
             val procEnv = alpine.processEnv()
             val apps = Apps(ctx, p)
             for (app in apps.installed().filterNot { c.isDisabled(it.id) || it.id in skipAppIds }) {

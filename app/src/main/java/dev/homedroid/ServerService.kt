@@ -36,6 +36,10 @@ class ServerService : Service() {
         private const val ACTION_UPDATE_ALL = "dev.homedroid.UPDATE_ALL"
         private const val ACTION_DEPLOY = "dev.homedroid.DEPLOY"
         private const val ACTION_UNDEPLOY = "dev.homedroid.UNDEPLOY"
+        private const val ACTION_STACK_DEPLOY = "dev.homedroid.STACK_DEPLOY"
+        private const val ACTION_STACK_REMOVE = "dev.homedroid.STACK_REMOVE"
+        private const val EXTRA_STACK = "stack"
+        private const val EXTRA_FORCE_PULL = "force_pull"
         private const val ACTION_MINECRAFT_VERSION = "dev.homedroid.MINECRAFT_VERSION"
         private const val ACTION_BACKUP = "dev.homedroid.BACKUP"
         private const val ACTION_RESTORE_BACKUP = "dev.homedroid.RESTORE_BACKUP"
@@ -174,6 +178,24 @@ class ServerService : Service() {
 
         fun undeploy(ctx: Context, id: String) = startDeployJob(ctx, ACTION_UNDEPLOY, id)
 
+        fun deployStack(ctx: Context, id: String, forcePull: Boolean = false) {
+            ctx.startForegroundService(
+                Intent(ctx, ServerService::class.java)
+                    .setAction(ACTION_STACK_DEPLOY)
+                    .putExtra(EXTRA_STACK, id)
+                    .putExtra(EXTRA_FORCE_PULL, forcePull)
+            )
+        }
+
+        fun removeStack(ctx: Context, id: String, deleteData: Boolean = false) {
+            ctx.startForegroundService(
+                Intent(ctx, ServerService::class.java)
+                    .setAction(ACTION_STACK_REMOVE)
+                    .putExtra(EXTRA_STACK, id)
+                    .putExtra(EXTRA_DELETE_DATA, deleteData)
+            )
+        }
+
         /** Installs Paper [version] with its required Java runtime and restarts Minecraft if enabled. */
         fun switchMinecraftVersion(ctx: Context, version: String) {
             ctx.startForegroundService(
@@ -291,6 +313,16 @@ class ServerService : Service() {
                 val id = intent.getStringExtra(EXTRA_DEPLOY)
                 val deploy = intent.action == ACTION_DEPLOY
                 installer.execute { runDeployJob(id, deploy) }
+            }
+            ACTION_STACK_DEPLOY -> {
+                val id = intent.getStringExtra(EXTRA_STACK)
+                val forcePull = intent.getBooleanExtra(EXTRA_FORCE_PULL, false)
+                installer.execute { runStackDeployJob(id, forcePull) }
+            }
+            ACTION_STACK_REMOVE -> {
+                val id = intent.getStringExtra(EXTRA_STACK)
+                val deleteData = intent.getBooleanExtra(EXTRA_DELETE_DATA, false)
+                installer.execute { runStackRemoveJob(id, deleteData) }
             }
             ACTION_BACKUP -> {
                 val ids = intent.getStringArrayListExtra(EXTRA_APPS).orEmpty()
@@ -810,6 +842,67 @@ class ServerService : Service() {
         val rc = alpine.run(app.install, Jobs::line, progress = true)
         if (rc == 0) apps.markInstalled(app, true)
         return if (rc == 0) null else "install script exited with $rc"
+    }
+
+    private fun runStackDeployJob(id: String?, forcePull: Boolean) {
+        if (id.isNullOrBlank()) return
+        val p = Paths(this)
+        val stacks = ComposeStacks(this, p)
+        val stack = stacks.get(id) ?: return
+        val title = if (forcePull) "Pulling ${stack.name}" else "Deploying ${stack.name}"
+        Jobs.begin(title, "stack-$id")
+        var err: String? = null
+        try {
+            val alpine = Alpine(this, p)
+            val arch = Oci.archFor(p.libDir)
+            alpine.ensure(Jobs::line)
+            for (svc in stack.services) {
+                val dir = stacks.imageDir(stack.id, svc.name)
+                if (!forcePull && Oci.isUpToDate(dir, svc.image)) {
+                    Jobs.line("${svc.name}: ${svc.image} already up to date")
+                } else {
+                    Jobs.line("${svc.name}: pulling ${svc.image}")
+                    Jobs.clearProgress()
+                    Oci(arch, zstd = { input -> alpineZstdStream(alpine, input) })
+                        .pull(svc.image, dir, Jobs::line) { done, total -> Jobs.reportBytes(done, total) }
+                    Jobs.clearProgress()
+                }
+                alpine.prepareRootfs(dir)
+            }
+            val restartNames = if (forcePull) {
+                stack.services.map { ComposeCore.daemonName(stack.id, it.name) }.toSet()
+            } else {
+                emptySet()
+            }
+            reconcileSupervisor(forceRestart = restartNames)
+        } catch (e: Exception) {
+            err = e.message ?: e.javaClass.simpleName
+            Jobs.line("Error: $err")
+        } finally {
+            Jobs.finish(err)
+        }
+    }
+
+    private fun runStackRemoveJob(id: String?, deleteData: Boolean) {
+        if (id.isNullOrBlank()) return
+        val p = Paths(this)
+        val stacks = ComposeStacks(this, p)
+        val stack = stacks.remove(id) ?: return
+        Jobs.begin("Removing ${stack.name}", "stack-$id")
+        var err: String? = null
+        try {
+            reconcileSupervisor()
+            for (svc in stack.services) {
+                stacks.imageDir(stack.id, svc.name).deleteRecursively()
+            }
+            if (deleteData) stacks.stackDir(stack.id).deleteRecursively()
+            Jobs.line("Removed stack ${stack.name}")
+        } catch (e: Exception) {
+            err = e.message ?: e.javaClass.simpleName
+            Jobs.line("Error: $err")
+        } finally {
+            Jobs.finish(err)
+        }
     }
 
     /** Streams a zstd-compressed layer through Alpine's `zstd -dc` without closing [input]. */

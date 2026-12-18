@@ -163,6 +163,7 @@ function createPhone({id, name, model, ips, variant = 'self', online = true, and
     svc: {},
     logs: {},
     job: {title: null, running: false, error: null, log: [], progress: null},
+    stacks: [],
     deploys: self ? [
       {id: 'my-blog', name: 'my-blog', repo: 'https://github.com/example/my-blog', branch: 'main', port: 3000, runtime: 'auto',
         build: 'npm run build', start: 'npm start', env: {NODE_ENV: '***'}, autoDeploy: true, replicated: true, token: 'hd_demo', webhookSecret: 'whsec_demo', pipeline: [{name: 'Install', run: 'npm ci'}, {name: 'Test', run: 'npm test'}, {name: 'Lint', run: 'npm run lint'}], commit: '9f3c2a1d4b5e6f708192a3b4c5d6e7f809102b3c', detected: 'node', error: null},

@@ -1274,6 +1274,7 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
       <div class="ng" data-group="apps"><div class="nav-group" id="ng-apps">Apps &amp; Services</div><div class="ng-items" role="group" aria-labelledby="ng-apps">
         <a title="Modules" href="#modules" data-tab="modules"><svg class="i"><use href="#i-modules"/></svg><span class="nav-label">Modules</span><span class="count hidden" data-jobdot title="A job is running"></span></a>
         <a title="Deployments" href="#deploys" data-tab="deploys"><svg class="i"><use href="#i-deploy"/></svg><span class="nav-label">Deployments</span></a>
+        <a title="Stacks" href="#stacks" data-tab="stacks"><svg class="i"><use href="#i-modules"/></svg><span class="nav-label">Stacks</span></a>
         <a title="Mail" href="#mail" data-tab="mail"><svg class="i"><use href="#i-mail"/></svg><span class="nav-label">Mail</span></a>
         <!-- Pipelines live inside each deployment (Deployments, Pipelines tab); a top-level slot stays free: href="#pipelines" data-tab="pipelines" -->
       </div></div>
@@ -1617,6 +1618,15 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
       <div id="depJob"></div>
       <div id="depListView"><div class="grid" id="depList"></div></div>
       <div id="depDetail" class="hidden"></div>
+    </section>
+
+    <section data-view="stacks" class="hidden">
+      <div class="page-head">
+        <div class="grow"><h1 id="stacksTitle">Stacks</h1><div class="sub" id="stacksSub">Run Docker Compose files directly on Homedroid's OCI engine — no Docker daemon required.</div></div>
+        <button class="btn primary" data-act="newStack" id="stacksNewBtn"><svg class="i"><use href="#i-plus"/></svg>New stack</button>
+      </div>
+      <div id="stackJob"></div>
+      <div class="grid" id="stackList"></div>
     </section>
 
     <section data-view="files" class="hidden">
@@ -3708,6 +3718,7 @@ async function refresh() {
       else if (tab === 'overview') await renderOverview();
       else if (tab === 'modules') await renderModules();
       else if (tab === 'deploys') await renderDeploys();
+      else if (tab === 'stacks') await renderStacks();
       else if (tab === 'files') await renderFiles();
       else await renderSsh();
     }
@@ -5675,6 +5686,109 @@ function wolForm(d = {}) {
   dlg.showModal();
 }
 
+// ---- Stacks (OCI Compose) ---------------------------------------------------------------
+const stacksCopy = {
+  en: {
+    title: 'Stacks',
+    sub: "Run Docker Compose files directly on Homedroid's OCI engine — no Docker daemon required.",
+    newBtn: 'New stack',
+    empty: 'No Compose stacks yet. Paste a compose.yaml to pull OCI images and run its services under the supervisor.',
+    edit: 'Edit YAML',
+    pull: 'Pull & restart',
+    remove: 'Remove',
+    logs: 'Logs',
+    nameLabel: 'Stack name',
+    yamlLabel: 'compose.yaml',
+    save: 'Deploy stack',
+    cancel: 'Cancel',
+  },
+  'pt-BR': {
+    title: 'Stacks',
+    sub: 'Execute arquivos Docker Compose direto no motor OCI do Homedroid — sem precisar do daemon do Docker.',
+    newBtn: 'Nova stack',
+    empty: 'Nenhuma stack Compose ainda. Cole um compose.yaml para baixar as imagens OCI e rodar os serviços no supervisor.',
+    edit: 'Editar YAML',
+    pull: 'Atualizar e reiniciar',
+    remove: 'Remover',
+    logs: 'Logs',
+    nameLabel: 'Nome da stack',
+    yamlLabel: 'compose.yaml',
+    save: 'Implantar stack',
+    cancel: 'Cancelar',
+  },
+};
+const STACK_TEMPLATE = `services:\n  app:\n    image: nginx:1.27-alpine\n    ports:\n      - "8088:80"\n    volumes:\n      - app_data:/usr/share/nginx/html\n`;
+let stacksData = null;
+async function renderStacks() {
+  const locale = (typeof moduleConnectionLocale === 'function' ? moduleConnectionLocale() : 'en');
+  const copy = stacksCopy[locale] || stacksCopy.en;
+  if ($('#stacksTitle')) $('#stacksTitle').textContent = copy.title;
+  if ($('#stacksSub')) $('#stacksSub').textContent = copy.sub;
+  stacksData = await api('stacks');
+  renderJob('#stackJob', stacksData.job);
+  const list = $('#stackList');
+  if (!stacksData.stacks || !stacksData.stacks.length) {
+    list.innerHTML = `<div class="card"><div class="hint">${esc(copy.empty)}</div></div>`;
+    return;
+  }
+  const busy = Boolean(stacksData.job && stacksData.job.running);
+  list.innerHTML = stacksData.stacks.map(st => {
+    const svcs = (st.services || []).map(sv => {
+      const ports = (sv.ports || []).map(p => p.raw).join(', ');
+      return `<div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+        <div>
+          <div style="font-weight:600">${esc(sv.name)} <span class="hint">${esc(sv.image)}</span></div>
+          ${ports ? `<div class="hint">Ports: ${esc(ports)}</div>` : ''}
+        </div>
+        <div class="row" style="gap:8px">
+          <span class="pill ${sv.state === 'running' ? 'ok' : ''}">${esc(sv.state || 'stopped')}</span>
+          <button class="btn ghost sm" data-act="logs" data-svc="${esc(sv.daemon)}" data-name="${esc(st.name + ' / ' + sv.name)}">${icon('logs')}${esc(copy.logs)}</button>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="card">
+      <div class="row between">
+        <div><h3 style="margin:0">${esc(st.name)}</h3><div class="hint">${(st.services || []).length} service(s)</div></div>
+        <button type="button" class="switch" role="switch" aria-checked="${Boolean(st.enabled)}" data-act="toggleStack" data-id="${esc(st.id)}" ${busy ? 'disabled' : ''}></button>
+      </div>
+      <div style="margin-top:8px">${svcs}</div>
+      <div class="row" style="margin-top:12px;gap:8px">
+        <button class="btn sm" data-act="editStack" data-id="${esc(st.id)}" ${busy ? 'disabled' : ''}>${icon('settings')}${esc(copy.edit)}</button>
+        <button class="btn sm" data-act="pullStack" data-id="${esc(st.id)}" data-name="${esc(st.name)}" ${busy ? 'disabled' : ''}>${icon('refresh')}${esc(copy.pull)}</button>
+        <button class="btn ghost sm" style="margin-left:auto" data-act="deleteStack" data-id="${esc(st.id)}" data-name="${esc(st.name)}" ${busy ? 'disabled' : ''}>${esc(copy.remove)}</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+async function stackForm(existing) {
+  const locale = (typeof moduleConnectionLocale === 'function' ? moduleConnectionLocale() : 'en');
+  const copy = stacksCopy[locale] || stacksCopy.en;
+  const dlg = $('#modal'), form = $('#modalForm');
+  form.innerHTML = `<div>
+    <div class="dlg-head"><h3 id="modalTitle">${esc(existing ? copy.edit + ': ' + existing.name : copy.newBtn)}</h3></div>
+    <div class="dlg-body" style="display:flex;flex-direction:column;gap:12px">
+      <label class="field">${esc(copy.nameLabel)}<input name="name" required value="${esc(existing?.name || '')}" ${existing ? 'readonly' : ''}></label>
+      <label class="field">${esc(copy.yamlLabel)}<textarea name="yaml" rows="12" style="font-family:var(--mono);font-size:12px" required>${esc(existing?.yaml || STACK_TEMPLATE)}</textarea></label>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn primary" value="ok">${esc(copy.save)}</button>
+      <button class="btn" value="cancel" formnovalidate>${esc(copy.cancel)}</button>
+    </div></div>`;
+  dlg.returnValue = 'cancel';
+  dlg.showModal();
+  await new Promise(r => dlg.addEventListener('close', r, {once: true}));
+  if (dlg.returnValue !== 'ok') return;
+  const f = form.elements;
+  const body = {name: f.name.value.trim(), yaml: f.yaml.value};
+  try {
+    if (existing) await api(`stacks/${existing.id}`, {method: 'PUT', body});
+    else await api('stacks', {method: 'POST', body});
+    toast(existing ? 'Updating stack…' : 'Deploying stack…');
+    await refresh();
+  } catch (e) {
+    toast(e.message || 'Invalid compose.yaml', true);
+  }
+}
 // ---- Deployments -----------------------------------------------------------------------
 // The list at #deploys; one deployment at #deploys/<id>[/<tab>[/<run>]] with Overview, Settings, Hooks, Upload and Pipelines.
 const dep = {list: [], id: '', rendered: '', force: false, secrets: {}, up: null, runs: [], open: new Set(), cur: null};
@@ -6925,6 +7039,19 @@ const ACT = {
   mcSettings: () => minecraftSettings(),
   gsSettings: () => gentleShellSettings(),
   newDeploy: () => newDeploy(),
+  newStack: () => stackForm(null),
+  editStack: b => stackForm(stacksData?.stacks?.find(s => s.id === b.dataset.id) || null),
+  async toggleStack(b) {
+    const on = b.getAttribute('aria-checked') !== 'true';
+    try { await api(`stacks/${b.dataset.id}/toggle`, {method: 'POST', body: {enabled: on}}); await refresh(); }
+    catch (e) { toast(e.message || 'Could not toggle stack', true); }
+  },
+  pullStack: b => run(api(`stacks/${b.dataset.id}/pull`, {method: 'POST'}), 'Pulling ' + b.dataset.name),
+  async deleteStack(b) {
+    if (await ask({title: `Remove stack ${b.dataset.name}?`, body: 'Stops its containers and deletes pulled images.', confirm: 'Remove', danger: true})) {
+      run(api(`stacks/${b.dataset.id}`, {method: 'DELETE'}), 'Removing ' + b.dataset.name);
+    }
+  },
   redeploy: b => run(api(`deploys/${b.dataset.id}/redeploy`, {method: 'POST'}), 'Redeploying ' + b.dataset.name),
   wolEdit: b => wolForm(wolDevices.find(d => d.id === b.dataset.id)),
   wolWake: b => run(api('wol/wake', {method: 'POST', body: {id: b.dataset.id}}), `Magic packet sent to ${b.dataset.name}`),
