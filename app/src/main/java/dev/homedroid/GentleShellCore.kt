@@ -12,6 +12,7 @@ object GentleShellCore {
     const val SERVER_TAILNET_PORT = 47471
     const val SERVER_PORT = 47472
     const val PHONE_ACCESS_HTTPS_PORT = 8443
+    const val SSH_BRIDGE_PORT = 2222
     const val TAILSCALE_BIN_GUEST = "/usr/local/lib/homedroid/bin"
     const val TAILSCALE_DIR_GUEST = "/run/homedroid-tailscale"
 
@@ -45,10 +46,13 @@ object GentleShellCore {
         return listOf(
             "/bin/sh",
             "-ec",
-            "mkdir -p /root/.gentle-shell /root/.local/state /tmp\n" +
+            "mkdir -p /root/.gentle-shell /root/.local/state /tmp /run/sshd\n" +
                 "bin=/usr/local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || bin=/root/.local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || { echo 'Missing gentle-shell-server binary: reinstall the module'; exit 1; }\n" +
+                "if [ -x /usr/sbin/sshd ] && [ -f /etc/ssh/sshd_homedroid.conf ]; then\n" +
+                "  pgrep -f 'sshd_homedroid\\.conf' >/dev/null 2>&1 || /usr/sbin/sshd -f /etc/ssh/sshd_homedroid.conf -E /tmp/sshd.log >/dev/null 2>&1 || true\n" +
+                "fi\n" +
                 "ts_bin=$TAILSCALE_BIN_GUEST/tailscale\n" +
                 "ts_sock=$TAILSCALE_DIR_GUEST/tailscaled.sock\n" +
                 "if [ -x \"\$ts_bin\" ]; then\n" +
@@ -59,6 +63,7 @@ object GentleShellCore {
                 "TS\n" +
                 "  chmod 755 /tmp/homedroid-tailscale\n" +
                 "  export GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale\n" +
+                "  /tmp/homedroid-tailscale serve --bg --tcp=$SSH_BRIDGE_PORT tcp://127.0.0.1:$SSH_BRIDGE_PORT >/dev/null 2>&1 || true\n" +
                 mapPhoneRoute +
                 "fi\n" +
                 runLine,

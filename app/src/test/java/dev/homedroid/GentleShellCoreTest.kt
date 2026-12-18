@@ -48,6 +48,8 @@ class GentleShellCoreTest {
         assertEquals("/bin/sh", withPhone[0])
         assertEquals("-ec", withPhone[1])
         assertTrue(withPhone[2].contains("GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale"))
+        assertTrue(withPhone[2].contains("sshd_homedroid.conf"))
+        assertTrue(withPhone[2].contains("--tcp=${GentleShellCore.SSH_BRIDGE_PORT} tcp://127.0.0.1:${GentleShellCore.SSH_BRIDGE_PORT}"))
         assertTrue(withPhone[2].contains("web-prefix"))
         assertTrue(withPhone[2].contains("--https=8443 --set-path=/ \"http://127.0.0.1:47472\$P\""))
         assertTrue(withPhone[2].contains("run --web=${GentleShellCore.SERVER_PORT}"))
