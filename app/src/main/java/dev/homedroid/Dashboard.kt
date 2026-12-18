@@ -518,7 +518,7 @@ class Dashboard(private val ctx: Context) {
                 if (a.id == GentleShellCore.APP_ID) {
                     o.put("gentleShellServer", cfg.gentleShellServerEnabled)
                     o.put("gentleShellPhoneAccess", cfg.gentleShellPhoneAccess)
-                    o.put("gentleShellServerRunning", daemon(GentleShellCore.SERVER_DAEMON)?.state == Supervisor.State.RUNNING)
+                    o.put("gentleShellServerRunning", daemonsByName[GentleShellCore.SERVER_DAEMON]?.state == Supervisor.State.RUNNING)
                 }
                 if (!cfg.isDisabled(a.id)) {
                     AppAuth.statusFor(apps, a)?.let { o.put("loginSetup", it.toJson()) }
@@ -721,6 +721,7 @@ class Dashboard(private val ctx: Context) {
 
     private fun stacksJson(): JSONObject {
         val stacks = ComposeStacks(ctx, paths)
+        val daemonsByName = ServerService.supervisor?.daemons.orEmpty().associateBy { it.spec.name }
         val arr = org.json.JSONArray()
         for (st in stacks.all()) {
             val o = ComposeCore.toJson(st)
@@ -729,7 +730,7 @@ class Dashboard(private val ctx: Context) {
                 val sObj = svcArr.getJSONObject(i)
                 val svcName = sObj.getString("name")
                 val dName = ComposeCore.daemonName(st.id, svcName)
-                val d = daemon(dName)
+                val d = daemonsByName[dName]
                 sObj.put("daemon", dName)
                 sObj.put("state", d?.state?.name?.lowercase() ?: "stopped")
                 sObj.put("restarts", d?.restarts ?: 0)
