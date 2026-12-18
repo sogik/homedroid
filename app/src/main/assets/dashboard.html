@@ -3844,8 +3844,8 @@ const MODULE_LOGOS = new Set([
   'tailscale', 'vaultwarden', 'ytptube',
 ]);
 const MODULE_GLYPHS = new Map([
-  ['ai', 'sparkle'], ['aria2', 'download'], ['camera', 'camera'], ['n8n', 'flow'], ['network', 'net'],
-  ['ir', 'ir'], ['repeater', 'wifi'], ['solver', 'shield'], ['ssh', 'terminal'], ['tunnel', 'cloud'],
+  ['ai', 'sparkle'], ['aria2', 'download'], ['camera', 'camera'], ['gentle-shell', 'terminal'], ['n8n', 'flow'], ['network', 'net'],
+  ['ir', 'ir'], ['openmausbot', 'sparkle'], ['repeater', 'wifi'], ['solver', 'shield'], ['ssh', 'terminal'], ['tunnel', 'cloud'],
   ['web', 'globe'], ['wol', 'power'],
 ]);
 const VIDEO_GUIDES = {tailscale: 'remote-access', tunnel: 'remote-access', adguard: 'adguard', mail: 'mail', stalwart: 'mail', prowlarr: 'media-automation', radarr: 'media-automation', sonarr: 'media-automation', seerr: 'media-automation', ai: 'ai', repeater: 'wifi-repeater', mcp: 'mcp', desktop: 'desktop'};
@@ -4859,6 +4859,63 @@ async function minecraftClearPack(server, form, copy, repaint) {
   return saved;
 }
 /** Opens server settings immediately while populating Paper releases from Fill v3 asynchronously. */
+async function gentleShellSettings() {
+  const m = findMod('gentle-shell');
+  if (!m) return;
+  const tsMod = findMod('tailscale');
+  const tsHost = tsMod?.tailscale?.status?.dnsName || '';
+  const dlg = $('#modal'), form = $('#modalForm');
+  const enabled = Boolean(m.gentleShellServer);
+  const phoneAccess = Boolean(m.gentleShellPhoneAccess);
+  const hostNote = tsHost
+    ? `<div class="hint" style="margin-top:4px">Tailnet host: <code>${esc(tsHost)}</code> · Phone access: <code>https://${esc(tsHost)}:8443</code></div>`
+    : `<div class="hint" style="margin-top:4px">Uses this phone's Tailscale hostname automatically once Tailscale is running.</div>`;
+  form.innerHTML = `<div>
+    <div class="dlg-head"><h3 id="modalTitle">Gentle Shell settings</h3></div>
+    <div class="dlg-body" style="display:flex;flex-direction:column;gap:14px">
+      <div class="row between" style="gap:12px">
+        <div>
+          <div style="font-weight:600">Gentle Shell Server</div>
+          <div class="hint">Run gentle-shell-server with remote Tailscale access (<code>--tailnet</code>, port 47471) alongside Engram.</div>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="${enabled}" data-gs-server></button>
+      </div>
+      <div class="row between" style="gap:12px" data-gs-phone-row>
+        <div>
+          <div style="font-weight:600">Phone access</div>
+          <div class="hint">Expose the web UI (<code>--web=47472</code>) via Tailscale Serve HTTPS on port <code>8443</code> using this phone's Tailscale host.</div>
+          ${hostNote}
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="${phoneAccess}" data-gs-phone ${enabled ? '' : 'disabled'}></button>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn primary" value="ok">Save</button>
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+    </div></div>`;
+  const sw = $('[data-gs-server]', form), phoneSw = $('[data-gs-phone]', form), phoneRow = $('[data-gs-phone-row]', form);
+  const syncPhoneRow = () => {
+    const on = sw.getAttribute('aria-checked') === 'true';
+    phoneSw.disabled = !on;
+    phoneRow.style.opacity = on ? '1' : '0.5';
+  };
+  syncPhoneRow();
+  sw.onclick = () => { sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true')); syncPhoneRow(); };
+  phoneSw.onclick = () => { if (!phoneSw.disabled) phoneSw.setAttribute('aria-checked', String(phoneSw.getAttribute('aria-checked') !== 'true')); };
+  dlg.returnValue = 'cancel';
+  dlg.showModal();
+  await new Promise(r => dlg.addEventListener('close', r, {once: true}));
+  if (dlg.returnValue !== 'ok') return;
+  const nextServer = sw.getAttribute('aria-checked') === 'true';
+  const nextPhone = phoneSw.getAttribute('aria-checked') === 'true';
+  try {
+    await api('modules/gentle-shell/server', {method: 'POST', body: {serverEnabled: nextServer, phoneAccess: nextPhone}});
+    toast(nextServer ? (nextPhone ? 'Gentle Shell Server + Phone access enabled' : 'Gentle Shell Server enabled') : 'Gentle Shell Server disabled');
+    await refresh();
+  } catch (e) {
+    toast(e.message || 'Could not update Gentle Shell settings', true);
+  }
+}
 async function minecraftSettings() {
   const locale = moduleConnectionLocale(), copy = minecraftServerCopy[locale], dlg = $('#modal'), form = $('#modalForm');
   let server;
@@ -5056,6 +5113,7 @@ function modCard(x) {
       ${x.hasConnection ? `<button class="btn sm" lang="${locale}" data-act="modConnection" data-id="${esc(x.id)}">${esc(copy.connection)}</button>` : ''}
       ${x.id === 'minecraft' && x.installed && x.server && !x.server.eula ? `<button class="btn primary sm" lang="${locale}" data-act="mcEula">${icon('shield')}${esc(mcCopy.eula)}</button>` : ''}
       ${x.id === 'minecraft' && x.installed ? `<button class="btn sm" lang="${locale}" data-act="mcSettings" ${busy ? 'disabled' : ''}>${icon('settings')}${esc(mcCopy.settings)}</button>` : ''}
+      ${x.id === 'gentle-shell' && x.installed ? `<button class="btn sm" data-act="gsSettings" ${busy ? 'disabled' : ''}>${icon('settings')}Settings</button>` : ''}
       ${x.id === 'tailscale' && x.enabled ? `<button class="btn sm" data-act="tsSettings">${icon('settings')}Settings</button>` : ''}
       ${x.id === 'tailscale' && x.tailscale?.status?.state === 'Running' ? `<button class="btn ghost sm" data-act="tsLogout">Log out</button>` : ''}
       ${GUIDES[x.id] ? `<button class="btn ghost sm" data-act="guide" data-id="${esc(x.id)}">${icon('book')}Setup guide</button>` : ''}
@@ -6865,6 +6923,7 @@ const ACT = {
   startOrder: b => startOrderEdit(b.dataset.id),
   mcEula: () => minecraftEula(),
   mcSettings: () => minecraftSettings(),
+  gsSettings: () => gentleShellSettings(),
   newDeploy: () => newDeploy(),
   redeploy: b => run(api(`deploys/${b.dataset.id}/redeploy`, {method: 'POST'}), 'Redeploying ' + b.dataset.name),
   wolEdit: b => wolForm(wolDevices.find(d => d.id === b.dataset.id)),

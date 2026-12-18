@@ -8,7 +8,7 @@ class AppsTest {
     @Test fun parsesRealCatalogWithValidUpdateSpecs() {
         val file = listOf(File("src/main/assets/apps.json"), File("app/src/main/assets/apps.json")).first(File::isFile)
         val catalog = Apps.parse(file.readText())
-        assertEquals(25, catalog.size)
+        assertEquals(27, catalog.size)
 
         val byId = catalog.associateBy { it.id }
         assertEquals("apk", byId.getValue("jellyfin").update.kind)
@@ -288,6 +288,25 @@ class AppsTest {
         assertEquals("8020", bbServer.env["PORT"])
         assertEquals("{{secret}}", bbServer.env["POSTGRES_PASSWORD"])
         assertTrue(bbServer.binds.contains("@storage" to "/var/lib/brightbean-studio/media"))
+
+        val openmausbot = byId.getValue("openmausbot")
+        assertEquals(8799, openmausbot.port)
+        assertFalse(openmausbot.openable)
+        assertEquals(listOf("arm64", "amd64"), openmausbot.arches)
+        assertEquals("manual", openmausbot.update.kind)
+        assertEquals("1", openmausbot.env["IS_SANDBOX"])
+        assertTrue(openmausbot.run.joinToString(" ").contains("serve --no-pair --tailscale"))
+
+        val gs = byId.getValue("gentle-shell")
+        assertEquals(7437, gs.port)
+        assertFalse(gs.openable)
+        assertEquals(listOf("arm64", "amd64"), gs.arches)
+        assertEquals("manual", gs.update.kind)
+        assertEquals("1", gs.env["IS_SANDBOX"])
+        assertTrue(gs.run.joinToString(" ").contains("engram"))
+        assertTrue(gs.install.contains("gentle-pi@latest"))
+        assertTrue(gs.install.contains("Gentleman-Programming/engram"))
+        assertTrue(gs.install.contains("Gentleman-Programming/gentle-shell-gpui"))
         assertTrue(bbServer.run!!.joinToString(" ").contains("SIGNUP_MODE=invite"))
         assertTrue(bbServer.run!!.joinToString(" ").contains("manage.py migrate --noinput"))
         assertTrue("gunicorn's heartbeat file cannot live in Android's /dev/shm",

@@ -658,6 +658,50 @@ class AppsActivity : MobileActivity() {
             setDisabled(app, !on)
         }
         g.item(run.view)
+        if (app.id == GentleShellCore.APP_ID) {
+            fun applyGentleShellServer(serverOn: Boolean, phoneOn: Boolean, msgRes: Int) {
+                cfg.gentleShellServerEnabled = serverOn
+                cfg.gentleShellPhoneAccess = phoneOn
+                val nextRoutes = GentleShellCore.syncTailscaleRoute(cfg.tailscaleAppRoutes, serverOn && phoneOn)
+                val routesChanged = nextRoutes != cfg.tailscaleAppRoutes
+                if (routesChanged) cfg.tailscaleAppRoutes = nextRoutes
+                ServerService.reconcile(this)
+                if (routesChanged && cfg.tailscaleEnabled) {
+                    Thread({ Tailscale(Paths(this), cfg).apply() }, "homedroid-gs-tailscale").start()
+                }
+                design.snackbar(getString(msgRes))
+            }
+            val phoneRow = design.switchRow(
+                Icon.Globe,
+                getString(R.string.gentle_shell_phone_access_row),
+                getString(R.string.gentle_shell_phone_access_row_supporting),
+                cfg.gentleShellPhoneAccess,
+            ) { on ->
+                applyGentleShellServer(
+                    cfg.gentleShellServerEnabled,
+                    on,
+                    if (on) R.string.gentle_shell_phone_access_enabled else R.string.gentle_shell_phone_access_disabled,
+                )
+            }
+            phoneRow.view.isEnabled = cfg.gentleShellServerEnabled
+            phoneRow.view.alpha = if (cfg.gentleShellServerEnabled) 1f else 0.5f
+            val gss = design.switchRow(
+                Icon.Server,
+                getString(R.string.gentle_shell_server_row),
+                getString(R.string.gentle_shell_server_row_supporting),
+                cfg.gentleShellServerEnabled,
+            ) { on ->
+                phoneRow.view.isEnabled = on
+                phoneRow.view.alpha = if (on) 1f else 0.5f
+                applyGentleShellServer(
+                    on,
+                    cfg.gentleShellPhoneAccess,
+                    if (on) R.string.gentle_shell_server_enabled else R.string.gentle_shell_server_disabled,
+                )
+            }
+            g.item(gss.view)
+            g.item(phoneRow.view)
+        }
         // Built inside the Minecraft branch, attached once the simple rows are in place.
         var advanced: LinearLayout? = null
         if (app.id == "minecraft") {

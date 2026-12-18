@@ -661,4 +661,12 @@
     <string name="disclosure_install_updates_body">Чтобы обновить Homedroid из панели управления, Android должен разрешить Homedroid «Установку неизвестных приложений». Homedroid использует это только для установки собственных обновлений: они проверяются по SHA256SUMS выпуска и должны быть подписаны тем же ключом, что и это приложение. Больше ничего он не устанавливает, а Android по-прежнему просит подтвердить каждое обновление. Далее Android откроет свои настройки. Отключить это можно в любой момент там же.</string>
     <string name="update_allow_notification_title">Разрешить обновления Homedroid</string>
     <string name="update_allow_notification_text">Нажмите, чтобы узнать причину и открыть настройку Android</string>
+    <string name="gentle_shell_server_row">Gentle Shell Server</string>
+    <string name="gentle_shell_server_row_supporting">Включить удалённый доступ через Tailscale на порту 47471</string>
+    <string name="gentle_shell_server_enabled">Gentle Shell Server включён</string>
+    <string name="gentle_shell_server_disabled">Gentle Shell Server выключен</string>
+    <string name="gentle_shell_phone_access_row">Доступ с телефона</string>
+    <string name="gentle_shell_phone_access_row_supporting">Открыть веб-интерфейс через Tailscale Serve HTTPS (:8443 → 47472)</string>
+    <string name="gentle_shell_phone_access_enabled">Доступ с телефона включён</string>
+    <string name="gentle_shell_phone_access_disabled">Доступ с телефона выключен</string>
 </resources>

@@ -589,6 +589,15 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
       }, lines);
       return send(res, {ok: true, ids: targets.map(a => a.def.id)});
     }
+    // Optional gentle-shell-server + phone access toggles under gentle-shell settings, matching Dashboard.kt.
+    if (s[0] === 'modules' && s[1] === 'gentle-shell' && s[2] === 'server' && method === 'POST') {
+      need(p.apps.find(a => a.def.id === 'gentle-shell' && a.installed), 'Gentle Shell is not installed');
+      if (typeof b.serverEnabled !== 'boolean') fail(400, 'serverEnabled must be true or false');
+      if (b.phoneAccess !== undefined && typeof b.phoneAccess !== 'boolean') fail(400, 'phoneAccess must be true or false');
+      p.gentleShellServer = b.serverEnabled;
+      if (b.phoneAccess !== undefined) p.gentleShellPhoneAccess = b.phoneAccess;
+      return send(res, {ok: true, serverEnabled: p.gentleShellServer, phoneAccess: !!p.gentleShellPhoneAccess});
+    }
     // The Paper server's settings and version picker, matching Dashboard.kt.
     if (s[0] === 'modules' && s[1] === 'minecraft' && s[2] === 'server' && (method === 'GET' || method === 'POST')) {
       need(p.apps.find(a => a.def.id === 'minecraft' && a.installed), 'Minecraft is not installed');
