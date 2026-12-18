@@ -29,6 +29,14 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.match(app.run[2], /obscura serve --port 9222/);
   assert.match(app.run[2], /export AGENT_BROWSER_CDP=http:\/\/127\.0\.0\.1:9222/);
   assert.match(app.run[2], /if \[ -x \/usr\/local\/bin\/obscura \]/);
+  // Obscura ships with the module: pinned release, checked against its SHA-256, installed atomically.
+  assert.match(app.install, /^OBS_VER=0\.2\.9$/m);
+  assert.match(app.install, /aarch64\) OBS_T=aarch64-linux; OBS_SUM=ef709abd0ebe8f1c777c8bf6b143420a9469a4982e3426f3eb626adcf029a527 ;;/);
+  assert.match(app.install, /x86_64\)  OBS_T=x86_64-linux; OBS_SUM=c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25 ;;/);
+  assert.match(app.install, /releases\/download\/v\$OBS_VER\/obscura-\$OBS_T\.tar\.gz/);
+  assert.match(app.install, /sha256sum -c -/);
+  assert.ok(app.install.indexOf('mv /opt/obscura.new /opt/obscura') > app.install.indexOf('sha256sum -c -'), 'Obscura is only swapped in after its checksum passes');
+  assert.match(app.uninstall, /rm -rf \/opt\/obscura \/usr\/local\/bin\/obscura/);
   checkShSyntax('openmausbot.install', app.install);
   checkShSyntax('openmausbot.uninstall', app.uninstall);
   checkShSyntax('openmausbot.run', app.run[2]);
