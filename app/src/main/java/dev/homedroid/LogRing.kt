@@ -11,7 +11,7 @@ import java.io.RandomAccessFile
  * from or written to the file. File errors are ignored: the log stays in memory.
  */
 class LogRing(private val capacity: Int) {
-    private val lines = ArrayDeque<String>(capacity)
+    private val lines = ArrayDeque<String>(minOf(capacity, 64))
     @Volatile private var sink: BufferedLogFile? = null
 
     fun add(line: String) {

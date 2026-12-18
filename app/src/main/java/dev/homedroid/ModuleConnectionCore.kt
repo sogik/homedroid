@@ -16,6 +16,7 @@ class ModuleConnection(val username: String, val passwordPath: String) {
 object SecretFileCore {
     private const val MAX_PLAIN_BYTES = 129L
     private const val MAX_SCANNED_BYTES = 65536L
+    private val presenceCache = StatFileCache<Boolean>()
 
     /**
      * [path] is inside the Alpine root (`/var/lib/app/file`) or, with an `@data/` prefix, inside
@@ -25,6 +26,27 @@ object SecretFileCore {
      * secret on one line). The secret must be 1..128 printable ASCII characters.
      */
     fun read(alpineRoot: File, appDataDir: File?, path: String, pattern: Regex?): String? = try {
+        val file = resolve(alpineRoot, appDataDir, path, pattern) ?: return null
+        extract(file.readText(), pattern)
+    } catch (_: IOException) {
+        null
+    }
+
+    /**
+     * True when [read] would succeed, cached by file stat metadata without retaining any secret
+     * bytes in memory. Used by polled masked notices to avoid re-reading disk every 5 s.
+     */
+    fun hasValid(alpineRoot: File, appDataDir: File?, path: String, pattern: Regex?): Boolean = try {
+        val file = resolve(alpineRoot, appDataDir, path, pattern) ?: return false
+        val variant = if (pattern == null) "plain" else "re:${pattern.options}:${pattern.pattern}"
+        presenceCache.get(file, variant = variant) {
+            extract(it.readText(), pattern) != null
+        } == true
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun resolve(alpineRoot: File, appDataDir: File?, path: String, pattern: Regex?): File? {
         val (base, rel) = if (path.startsWith("@data/")) {
             (appDataDir ?: return null) to path.removePrefix("@data/")
         } else {
@@ -33,10 +55,7 @@ object SecretFileCore {
         val root = base.canonicalFile
         val file = File(root, rel).canonicalFile
         val limit = if (pattern == null) MAX_PLAIN_BYTES else MAX_SCANNED_BYTES
-        if (!file.toPath().startsWith(root.toPath()) || !file.isFile || file.length() !in 1L..limit) null
-        else extract(file.readText(), pattern)
-    } catch (_: IOException) {
-        null
+        return if (!file.toPath().startsWith(root.toPath()) || !file.isFile || file.length() !in 1L..limit) null else file
     }
 
     fun extract(content: String, pattern: Regex?): String? {

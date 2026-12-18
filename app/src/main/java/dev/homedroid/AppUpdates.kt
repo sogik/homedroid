@@ -18,6 +18,8 @@ object AppUpdates {
     private val ONLINE_KINDS = setOf("apk", "pypi")
 
     private val onlineCache = ConcurrentHashMap<String, AppUpdatesCore.UpdateInfo>()
+    private val stampFileCache = StatFileCache<String?>()
+    private val apkInstalledCache = StatFileCache<Map<String, String>>(maxEntries = 4)
     @Volatile var checking = false; private set
     @Volatile private var lastNetworkCheckMs = 0L
     @Volatile private var mediaStackTargets: Map<Pair<String, String>, AppUpdatesCore.MediaStackTarget>? = null
@@ -51,6 +53,8 @@ object AppUpdates {
     fun invalidate(appId: String? = null) {
         synchronized(this) {
             if (appId == null) onlineCache.clear() else onlineCache.remove(appId)
+            stampFileCache.clear()
+            apkInstalledCache.clear()
             lastNetworkCheckMs = 0L
         }
     }
@@ -236,8 +240,8 @@ object AppUpdates {
         nowSec: Long,
     ): AppUpdatesCore.UpdateInfo {
         val file = AppUpdatesCore.guestFile(alpine.root, spec.file)
-        val installedStamp = if (alpine.installed && file != null && file.isFile) {
-            runCatching { file.readText() }.getOrNull()
+        val installedStamp = if (alpine.installed && file != null) {
+            stampFileCache.get(file) { runCatching { it.readText() }.getOrNull() }
         } else {
             null
         }
@@ -263,8 +267,9 @@ object AppUpdates {
     private fun readApkInstalled(alpine: Alpine): Map<String, String> {
         if (!alpine.installed) return emptyMap()
         val db = File(alpine.root, "lib/apk/db/installed")
-        if (!db.isFile) return emptyMap()
-        return runCatching { AppUpdatesCore.parseApkInstalled(db.readText()) }.getOrDefault(emptyMap())
+        return apkInstalledCache.get(db) {
+            runCatching { AppUpdatesCore.parseApkInstalled(it.readText()) }.getOrDefault(emptyMap())
+        } ?: emptyMap()
     }
 
     private fun readPypiInstalled(alpine: Alpine, spec: UpdateSpec): Pair<String?, String?> =

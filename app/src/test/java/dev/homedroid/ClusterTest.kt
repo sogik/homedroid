@@ -52,6 +52,36 @@ class ClusterTest {
         } finally { http.stop() }
     }
 
+    @Test fun pinnedClientContextIsReusedAcrossRequestsAndSupportsGzipOverMutualTls() {
+        val server = identity("server-reuse"); val client = identity("client-reuse"); val wrong = identity("wrong-reuse")
+        val payload = JSONObject().put("items", JSONArray((1..40).map { "module-$it-running" })).toString()
+        val http = Http(0, ClusterTls.server(server)) { Response(200, payload.toByteArray(), "application/json") }
+        http.start()
+        try {
+            val ctx1 = ClusterTls.clientContextFor(client, server.fingerprint)
+            val ctx2 = ClusterTls.clientContextFor(client, server.fingerprint)
+            assertSame(ctx1, ctx2)
+            assertNotSame(ctx1, ClusterTls.clientContextFor(client, wrong.fingerprint))
+
+            repeat(5) {
+                PeerHttp.request(
+                    client, "127.0.0.1", http.localPort, server.fingerprint, "GET", "/api/overview",
+                    headers = mapOf("accept-encoding" to "gzip"),
+                ).use { res ->
+                    assertEquals(200, res.status)
+                    assertEquals("gzip", res.headers["content-encoding"])
+                    val raw = res.body.use { it.readBytes() }
+                    assertTrue(raw.size < payload.length)
+                    val decoded = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(raw)).use { it.readBytes().toString(Charsets.UTF_8) }
+                    assertEquals(payload, decoded)
+                }
+            }
+            assertThrows(java.io.IOException::class.java) {
+                PeerHttp.json(client, "127.0.0.1", http.localPort, wrong.fingerprint, "GET", "/api/overview")
+            }
+        } finally { http.stop() }
+    }
+
     @Test fun plainHttpClientsCannotTalkToTheClusterPort() {
         val server = identity("server")
         val http = Http(0, ClusterTls.server(server)) { Response.ok() }

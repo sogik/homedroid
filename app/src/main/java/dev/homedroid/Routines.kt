@@ -47,7 +47,7 @@ class Routines(context: Context, private val ai: Ai) {
 
     // --- storage --------------------------------------------------------------------------
 
-    @Synchronized private fun all(): MutableList<JSONObject> = try {
+    @Synchronized private fun all(): MutableList<JSONObject> = if (!file.isFile) mutableListOf() else try {
         JSONArray(file.readText()).let { a -> (0 until a.length()).map(a::getJSONObject).toMutableList() }
     } catch (_: Exception) { mutableListOf() }
 

@@ -29,34 +29,43 @@ object Metrics {
     private var cpu = 0.0
     private var rx = 0L
     private var tx = 0L
+    private var lastCpuTemp: Double? = null
+    private var lastThermal = "unknown"
+    @Volatile private var cpuTempFiles: List<Pair<String, File>>? = null
 
     @Synchronized
     fun sample(ctx: Context): JSONObject {
         val now = SystemClock.elapsedRealtime()
+        val dt = now - lastAt
+        // Several browsers or cluster peers polling at once: reuse the fresh sample without
+        // re-scanning /proc, /sys/class/thermal, or PowerManager within the 1 s window.
+        if (lastAt != 0L && dt in 0 until 1000) {
+            return snapshotJson()
+        }
         val ticks = cpuTicks()
         val rxTotal = TrafficStats.getTotalRxBytes()
         val txTotal = TrafficStats.getTotalTxBytes()
-        val dt = now - lastAt
-        // Several browsers polling at once: keep the last rates rather than divide tiny deltas.
         if (lastAt != 0L && dt >= 1000) {
             cpu = ((ticks - lastCpu).coerceAtLeast(0) * 1000.0 / clockTicks / dt / cores * 100).coerceIn(0.0, 100.0)
             rx = if (rxTotal >= lastRx) (rxTotal - lastRx) * 1000 / dt else 0
             tx = if (txTotal >= lastTx) (txTotal - lastTx) * 1000 / dt else 0
         }
-        if (lastAt == 0L || dt >= 1000) {
-            lastAt = now
-            lastCpu = ticks
-            lastRx = rxTotal
-            lastTx = txTotal
-        }
-        return JSONObject()
-            .put("cpu", Math.round(cpu * 10) / 10.0)
-            .put("cores", cores)
-            .put("rxBps", rx)
-            .put("txBps", tx)
-            .put("cpuTemp", cpuTempC() ?: JSONObject.NULL)
-            .put("thermal", thermalStatus(ctx))
+        lastAt = now
+        lastCpu = ticks
+        lastRx = rxTotal
+        lastTx = txTotal
+        lastCpuTemp = cpuTempC()
+        lastThermal = thermalStatus(ctx)
+        return snapshotJson()
     }
+
+    private fun snapshotJson(): JSONObject = JSONObject()
+        .put("cpu", Math.round(cpu * 10) / 10.0)
+        .put("cores", cores)
+        .put("rxBps", rx)
+        .put("txBps", tx)
+        .put("cpuTemp", lastCpuTemp ?: JSONObject.NULL)
+        .put("thermal", lastThermal)
 
     /**
      * CPU time of every process this app can see (on Android, only its own), including
@@ -78,19 +87,31 @@ object Metrics {
         return sum
     }
 
-    /** The hottest CPU sensor, on phones that let apps read them; null otherwise. */
-    private fun cpuTempC(): Double? {
+    /** Thermal zone topology is static per boot; discover CPU sensor temp files once. */
+    private fun discoverCpuTempFiles(): List<Pair<String, File>> {
+        cpuTempFiles?.let { return it }
         val zones = File("/sys/class/thermal").listFiles().orEmpty().filter { it.name.startsWith("thermal_zone") }
-        return ThermalCore.hottest(zones.mapNotNull { z ->
+        return zones.mapNotNull { z ->
             try {
                 val type = File(z, "type").readText()
                 if (!ThermalCore.isCpuSensor(type)) return@mapNotNull null
-                type to File(z, "temp").readText()
+                type to File(z, "temp")
             } catch (_: Exception) {
                 null
             }
-        })
+        }.also { cpuTempFiles = it }
     }
+
+    /** The hottest CPU sensor, on phones that let apps read them; null otherwise. */
+    private fun cpuTempC(): Double? = ThermalCore.hottest(
+        discoverCpuTempFiles().mapNotNull { (type, tempFile) ->
+            try {
+                type to tempFile.readText()
+            } catch (_: Exception) {
+                null
+            }
+        },
+    )
 
     // The thermal status API arrived in Android 10; Android 9 reports "unknown".
     private fun thermalStatus(ctx: Context) = if (Build.VERSION.SDK_INT < 29) "unknown" else when (ctx.getSystemService(PowerManager::class.java).currentThermalStatus) {
