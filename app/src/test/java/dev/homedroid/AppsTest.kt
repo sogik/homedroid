@@ -295,7 +295,7 @@ class AppsTest {
         assertEquals(listOf("arm64", "amd64"), openmausbot.arches)
         assertEquals("manual", openmausbot.update.kind)
         assertEquals("1", openmausbot.env["IS_SANDBOX"])
-        assertTrue(openmausbot.run.joinToString(" ").contains("serve --no-pair --tailscale"))
+        assertTrue(openmausbot.run.joinToString(" ").contains("serve --no-pair"))
 
         val gs = byId.getValue("gentle-shell")
         assertEquals(7437, gs.port)

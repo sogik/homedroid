@@ -25,7 +25,10 @@ object GentleShellCore {
      * `http://127.0.0.1:47472$P` using `/root/.local/state/gentle-shell-server/web-prefix`.
      */
     fun serverCommand(phoneAccess: Boolean = false): List<String> {
-        val flags = if (phoneAccess) "--tailnet --web=$SERVER_PORT" else "--tailnet"
+        // Android userspace-networking tailscaled cannot bind 100.x.y.z directly (os error 99),
+        // so gentle-shell-server listens on loopback (--web=47472) or its local socket (run).
+        val flags = if (phoneAccess) "--web=$SERVER_PORT" else ""
+        val runLine = if (flags.isEmpty()) "exec \"\$bin\" run" else "exec \"\$bin\" run $flags"
         val mapPhoneRoute = if (phoneAccess) {
             "  (\n" +
                 "    j=0; while [ ! -s /root/.local/state/gentle-shell-server/web-prefix ] && [ \"\$j\" -lt 40 ]; do sleep 0.5; j=\$((j + 1)); done\n" +
@@ -58,7 +61,7 @@ object GentleShellCore {
                 "  export GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale\n" +
                 mapPhoneRoute +
                 "fi\n" +
-                "exec \"\$bin\" run $flags",
+                runLine,
         )
     }
 

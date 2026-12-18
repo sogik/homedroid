@@ -43,19 +43,20 @@ class GentleShellCoreTest {
         }
     }
 
-    @Test fun serverCommandConfiguresTailnetAndOptionalSecretPathPhoneAccess() {
+    @Test fun serverCommandConfiguresLocalAndOptionalSecretPathPhoneAccess() {
         val withPhone = GentleShellCore.serverCommand(phoneAccess = true)
         assertEquals("/bin/sh", withPhone[0])
         assertEquals("-ec", withPhone[1])
         assertTrue(withPhone[2].contains("GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale"))
         assertTrue(withPhone[2].contains("web-prefix"))
         assertTrue(withPhone[2].contains("--https=8443 --set-path=/ \"http://127.0.0.1:47472\$P\""))
-        assertTrue(withPhone[2].contains("run --tailnet --web=${GentleShellCore.SERVER_PORT}"))
+        assertTrue(withPhone[2].contains("run --web=${GentleShellCore.SERVER_PORT}"))
+        assertFalse(withPhone[2].contains("--tailnet"))
 
-        val tailnetOnly = GentleShellCore.serverCommand(phoneAccess = false)
-        assertTrue(tailnetOnly[2].contains("run --tailnet"))
-        assertFalse(tailnetOnly[2].contains("--web="))
-        assertFalse(tailnetOnly[2].contains("--https=8443"))
+        val localOnly = GentleShellCore.serverCommand(phoneAccess = false)
+        assertTrue(localOnly[2].endsWith("exec \"\$bin\" run"))
+        assertFalse(localOnly[2].contains("--web="))
+        assertFalse(localOnly[2].contains("--https=8443"))
     }
 
     @Test fun stripGenericTailscaleRouteRemovesOnlyGentleShellServerEntry() {
