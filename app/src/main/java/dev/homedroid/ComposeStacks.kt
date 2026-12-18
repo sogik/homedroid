@@ -13,13 +13,14 @@ class ComposeStacks(private val ctx: Context, private val paths: Paths) {
     private val store = File(paths.root, "compose-stacks.json")
 
     fun all(): List<ComposeCore.StackDef> = synchronized(LOCK) {
-        if (!store.isFile) return emptyList()
-        try {
-            val arr = JSONArray(store.readText())
-            (0 until arr.length()).map { ComposeCore.fromJson(arr.getJSONObject(it)) }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        stacksCache.get(store) { file ->
+            try {
+                val arr = JSONArray(file.readText())
+                (0 until arr.length()).map { ComposeCore.fromJson(arr.getJSONObject(it)) }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } ?: emptyList()
     }
 
     fun get(id: String): ComposeCore.StackDef? = all().firstOrNull { it.id == id }
@@ -129,9 +130,11 @@ class ComposeStacks(private val ctx: Context, private val paths: Paths) {
             store.writeText(arr.toString(2))
             tmp.delete()
         }
+        stacksCache.invalidate(store)
     }
 
     companion object {
         private val LOCK = Any()
+        private val stacksCache = StatFileCache<List<ComposeCore.StackDef>>(maxEntries = 4)
     }
 }

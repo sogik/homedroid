@@ -275,7 +275,7 @@ class Dashboard(private val ctx: Context) {
             r.method == "POST" && seg == listOf("settings") -> saveSettings(r)
             r.method == "GET" && seg == listOf("modules") -> {
                 if (r.query["check"] == "1") AppUpdates.maybeCheckAsync(ctx, force = false)
-                Response.json(modules())
+                Response.json(modules(), etag = true)
             }
             r.method == "POST" && seg == listOf("modules", "check-updates") -> checkModuleUpdates()
             r.method == "POST" && seg == listOf("modules", "update-all") -> updateAllModules(r)
@@ -305,12 +305,12 @@ class Dashboard(private val ctx: Context) {
                 Response.ok()
             }
             r.method == "GET" && seg == listOf("job") -> Response.json(job())
-            r.method == "GET" && seg == listOf("services") -> Response.json(servicesJson())
-            r.method == "GET" && seg == listOf("deploys") -> Response.json(deploysJson())
+            r.method == "GET" && seg == listOf("services") -> Response.json(servicesJson(), etag = true)
+            r.method == "GET" && seg == listOf("deploys") -> Response.json(deploysJson(), etag = true)
             r.method == "POST" && seg == listOf("deploys") -> createDeploy(r)
             r.method == "POST" && seg.size == 3 && seg[0] == "deploys" -> deployAction(seg[1], seg[2])
             r.method == "DELETE" && seg.size == 2 && seg[0] == "deploys" -> deleteDeploy(seg[1])
-            r.method == "GET" && seg == listOf("stacks") -> Response.json(stacksJson())
+            r.method == "GET" && seg == listOf("stacks") -> Response.json(stacksJson(), etag = true)
             r.method == "POST" && seg == listOf("stacks") -> createStack(r)
             r.method == "PUT" && seg.size == 2 && seg[0] == "stacks" -> updateStack(seg[1], r)
             r.method == "POST" && seg.size == 3 && seg[0] == "stacks" && seg[2] == "toggle" -> toggleStack(seg[1], r)
@@ -398,7 +398,7 @@ class Dashboard(private val ctx: Context) {
             return if (res.status in 400..599 && res.stream == null) res else Response.error(502, "Could not prepare a view-only answer")
         }
         val body = ViewerAccessCore.redact(r.path, res.body) ?: return Response.error(502, "Could not prepare a view-only answer")
-        return Response(res.status, body, res.contentType, res.headers)
+        return Response(res.status, body, res.contentType, res.headers, etag = res.etag)
     }
 
     private fun saveViewerPassword(r: Request): Response = synchronized(auth) {

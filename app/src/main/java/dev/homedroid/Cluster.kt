@@ -390,8 +390,8 @@ class Cluster(context: Context, private val route: (Request, Peer) -> Response) 
         @Volatile var instance: Cluster? = null
             private set
 
-        private val FORWARD = listOf("content-type", "accept-encoding", "range", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version")
-        private val RETURN = listOf("content-encoding", "vary", "content-range", "accept-ranges", "content-disposition", "content-security-policy", "cache-control",
+        private val FORWARD = listOf("content-type", "accept-encoding", "if-none-match", "range", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version")
+        private val RETURN = listOf("content-encoding", "vary", "etag", "content-range", "accept-ranges", "content-disposition", "content-security-policy", "cache-control",
             "x-frame", "retry-after", "upgrade", "connection", "sec-websocket-accept",
             "x-homedroid-model", "x-homedroid-where", "x-homedroid-note")
 

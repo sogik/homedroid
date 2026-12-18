@@ -232,6 +232,70 @@ class HttpOptimizationTest {
         }
     }
 
+    @Test fun weakEtagAndIfNoneMatchFollowWeakComparisonRules() {
+        val a = """{"modules":[{"id":"jellyfin","state":"running"}]}""".toByteArray()
+        val b = """{"modules":[{"id":"jellyfin","state":"stopped"}]}""".toByteArray()
+        val tagA = HttpOptimizationCore.weakEtag(a)
+        val tagB = HttpOptimizationCore.weakEtag(b)
+        assertTrue(tagA.startsWith("W/\""))
+        assertEquals(tagA, HttpOptimizationCore.weakEtag(a.copyOf()))
+        assertNotEquals(tagA, tagB)
+
+        assertTrue(HttpOptimizationCore.etagMatches(tagA, tagA))
+        assertTrue(HttpOptimizationCore.etagMatches(tagA.removePrefix("W/"), tagA))
+        assertTrue(HttpOptimizationCore.etagMatches("W/\"other\", $tagA", tagA))
+        assertTrue(HttpOptimizationCore.etagMatches("*", tagA))
+        assertFalse(HttpOptimizationCore.etagMatches(tagB, tagA))
+        assertFalse(HttpOptimizationCore.etagMatches(null, tagA))
+        assertFalse(HttpOptimizationCore.etagMatches("", tagA))
+    }
+
+    @Test fun serverReturns304NotModifiedOnMatchingEtagOverKeepAlive() {
+        var version = 1
+        val http = Http(0, threads = 4, keepAlive = true) {
+            Response.json(JSONObject().put("version", version).put("pad", "x".repeat(600)), etag = true)
+        }
+        http.start()
+        try {
+            Socket("127.0.0.1", http.localPort).use { c ->
+                c.soTimeout = 4000
+                val out = c.getOutputStream()
+                val inp = BufferedInputStream(c.getInputStream())
+
+                out.write("GET /api/modules HTTP/1.1\r\nHost: phone\r\nAccept-Encoding: gzip\r\n\r\n".toByteArray())
+                out.flush()
+                val (h1, b1) = readOneResponse(inp)
+                assertTrue(h1.startsWith("HTTP/1.1 200 OK"))
+                assertTrue(h1.contains("Cache-Control: private, no-cache"))
+                assertTrue(h1.contains("Content-Encoding: gzip"))
+                assertTrue(b1.isNotEmpty())
+                val etag = h1.lineSequence()
+                    .first { it.startsWith("ETag:", ignoreCase = true) }
+                    .substringAfter(':').trim()
+
+                // Same state -> 304 Not Modified, 0-byte body, no gzip, socket stays open.
+                out.write("GET /api/modules HTTP/1.1\r\nHost: phone\r\nAccept-Encoding: gzip\r\nIf-None-Match: $etag\r\n\r\n".toByteArray())
+                out.flush()
+                val (h2, b2) = readOneResponse(inp)
+                assertTrue(h2.startsWith("HTTP/1.1 304 Not Modified"))
+                assertTrue(h2.contains("Content-Length: 0"))
+                assertFalse(h2.contains("Content-Encoding:", ignoreCase = true))
+                assertTrue(h2.contains("Connection: keep-alive"))
+                assertEquals(0, b2.size)
+
+                // State changes -> 200 OK with fresh ETag and new body.
+                version = 2
+                out.write("GET /api/modules HTTP/1.1\r\nHost: phone\r\nIf-None-Match: $etag\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                val (h3, b3) = readOneResponse(inp)
+                assertTrue(h3.startsWith("HTTP/1.1 200 OK"))
+                assertEquals(2, JSONObject(String(b3)).getInt("version"))
+            }
+        } finally {
+            http.stop()
+        }
+    }
+
     @Test fun readStartsHeaderBudgetAfterFirstByteArrives() {
         val raw = "GET /ok HTTP/1.1\r\nHost: phone\r\n\r\n".toByteArray()
         var firstByteSignaled = false

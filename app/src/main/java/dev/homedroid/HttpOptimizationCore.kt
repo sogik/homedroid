@@ -1,14 +1,33 @@
 package dev.homedroid
 
 import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
 import java.util.zip.GZIPOutputStream
 
 /**
- * Pure HTTP transport optimization helpers (zero Android imports): gzip negotiation and
- * HTTP/1.1 keep-alive eligibility for [Http].
+ * Pure HTTP transport optimization helpers (zero Android imports): gzip negotiation,
+ * weak ETag / conditional GET validation, and HTTP/1.1 keep-alive eligibility for [Http].
  */
 object HttpOptimizationCore {
     const val DEFAULT_GZIP_MIN_BYTES = 512
+
+    /** Fast weak ETag (`W/"<crc32>-<len>"`) for conditional GETs on polled JSON endpoints. */
+    fun weakEtag(body: ByteArray): String {
+        val crc = CRC32().apply { update(body) }.value
+        return "W/\"${crc.toString(16)}-${body.size}\""
+    }
+
+    /** RFC 9110 weak comparison for `If-None-Match` against [etag]. */
+    fun etagMatches(ifNoneMatch: String?, etag: String): Boolean {
+        if (ifNoneMatch.isNullOrBlank()) return false
+        val target = etag.trim().removePrefix("W/")
+        for (raw in ifNoneMatch.split(',')) {
+            val candidate = raw.trim()
+            if (candidate == "*") return true
+            if (candidate.removePrefix("W/") == target) return true
+        }
+        return false
+    }
 
     private val COMPRESSIBLE_EXACT = setOf(
         "application/json",

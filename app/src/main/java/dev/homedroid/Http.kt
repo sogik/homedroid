@@ -117,10 +117,12 @@ class Response(
     val streamAuthorized: (() -> Boolean)? = null,
     /** Runs even when sending headers fails, releasing pre-reserved stream slots. */
     val onClose: (() -> Unit)? = null,
+    /** Enables automatic weak ETag + 304 Not Modified on GET responses (private, no-cache). */
+    val etag: Boolean = false,
 ) {
     companion object {
-        fun json(o: Any, status: Int = 200, headers: Map<String, String> = emptyMap()) =
-            Response(status, o.toString().toByteArray(), headers = headers)
+        fun json(o: Any, status: Int = 200, headers: Map<String, String> = emptyMap(), etag: Boolean = false) =
+            Response(status, o.toString().toByteArray(), headers = headers, etag = etag)
 
         fun error(status: Int, message: String) = json(JSONObject().put("error", message), status)
 
@@ -247,7 +249,7 @@ class Http(
                     try { response.upgrade.invoke(input, out) } finally { lease?.cancel(false) }
                     return@use
                 } else {
-                    write(client, response, request?.headers?.get("accept-encoding"), keepOpen)
+                    write(client, response, request, keepOpen)
                 }
             } catch (_: Exception) {
                 // The client went away mid-download.
@@ -321,20 +323,30 @@ class Http(
         }
     }
 
-    private fun write(client: Socket, r: Response, acceptEncoding: String? = null, keepOpen: Boolean = false) {
+    private fun write(client: Socket, r: Response, request: Request? = null, keepOpen: Boolean = false) {
         val out = client.getOutputStream()
-        val gzipped = if (r.stream == null && !r.chunked && r.upgrade == null) {
+        val acceptEncoding = request?.headers?.get("accept-encoding")
+        val canEtag = r.etag && r.status == 200 && r.stream == null && !r.chunked && r.upgrade == null
+        val computedEtag = if (canEtag) HttpOptimizationCore.weakEtag(r.body) else null
+        val notModified = computedEtag != null &&
+            request?.method == "GET" &&
+            HttpOptimizationCore.etagMatches(request.headers["if-none-match"], computedEtag)
+        val gzipped = if (!notModified && r.stream == null && !r.chunked && r.upgrade == null) {
             HttpOptimizationCore.maybeGzip(r.body, r.contentType, acceptEncoding, r.headers)
         } else {
             null
         }
-        val payload = gzipped ?: r.body
+        val payload = if (notModified) ByteArray(0) else (gzipped ?: r.body)
+        val status = if (notModified) 304 else r.status
         val head = StringBuilder()
-            .append("HTTP/1.1 ").append(r.status).append(' ').append(reason(r.status)).append("\r\n")
+            .append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n")
             .append("Content-Type: ").append(r.contentType).append("\r\n")
-        val length = if (r.stream != null) r.length else payload.size.toLong()
-        if (r.chunked) head.append("Transfer-Encoding: chunked\r\n")
-        if (length != null && !r.chunked) head.append("Content-Length: ").append(length).append("\r\n")
+        val length = if (notModified) 0L else if (r.stream != null) r.length else payload.size.toLong()
+        if (r.chunked && !notModified) head.append("Transfer-Encoding: chunked\r\n")
+        if (length != null && (!r.chunked || notModified)) head.append("Content-Length: ").append(length).append("\r\n")
+        if (computedEtag != null && r.headers.keys.none { it.equals("etag", ignoreCase = true) }) {
+            head.append("ETag: ").append(computedEtag).append("\r\n")
+        }
         if (gzipped != null) {
             head.append("Content-Encoding: gzip\r\n")
             if (r.headers.keys.none { it.equals("vary", ignoreCase = true) }) {
@@ -349,14 +361,18 @@ class Http(
             head.append("Connection: close\r\n")
         }
         head.append("X-Content-Type-Options: nosniff\r\n")
-        if ("Cache-Control" !in r.headers) head.append("Cache-Control: no-store\r\n")
+        if (r.headers.keys.none { it.equals("cache-control", ignoreCase = true) }) {
+            head.append("Cache-Control: ").append(if (computedEtag != null) "private, no-cache" else "no-store").append("\r\n")
+        }
         for ((k, v) in r.headers) head.append(k).append(": ").append(v).append("\r\n")
         head.append("\r\n")
         val buffered = BufferedOutputStream(out, 1 shl 16)
         // Preserve buffering for ordinary downloads and existing dashboard streams.
-        if (r.streamAuthorized == null && !r.chunked) {
+        if (notModified || (r.streamAuthorized == null && !r.chunked)) {
             buffered.write(head.toString().toByteArray())
-            if (r.stream != null) r.stream.invoke(buffered) else buffered.write(payload)
+            if (!notModified) {
+                if (r.stream != null) r.stream.invoke(buffered) else buffered.write(payload)
+            }
             buffered.flush()
             return
         }
