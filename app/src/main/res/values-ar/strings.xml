@@ -668,4 +668,12 @@
     <string name="disclosure_install_updates_body">لتحديث Homedroid من لوحة التحكم، يحتاج Android إلى تفعيل «تثبيت التطبيقات غير المعروفة» لـ Homedroid. يستخدم Homedroid ذلك لتثبيت تحديثاته فقط، وهي تُفحص مقابل SHA256SUMS الخاص بالإصدار ويجب أن تكون موقّعة بالمفتاح نفسه الذي وُقّع به هذا التطبيق. لا يثبّت أي شيء آخر، وما زال Android يطلب منك تأكيد كل تحديث. سيفتح Android إعداداته بعد ذلك. يمكنك إيقاف ذلك في أي وقت من هناك.</string>
     <string name="update_allow_notification_title">السماح بتحديثات Homedroid</string>
     <string name="update_allow_notification_text">اضغط لمعرفة السبب وفتح إعداد Android</string>
+    <string name="gentle_shell_server_row">Gentle Shell Server</string>
+    <string name="gentle_shell_server_row_supporting">تفعيل الوصول البعيد عبر Tailscale على المنفذ 47471</string>
+    <string name="gentle_shell_server_enabled">تم تفعيل Gentle Shell Server</string>
+    <string name="gentle_shell_server_disabled">تم إيقاف Gentle Shell Server</string>
+    <string name="gentle_shell_phone_access_row">الوصول من الهاتف</string>
+    <string name="gentle_shell_phone_access_row_supporting">نشر واجهة الويب عبر Tailscale Serve HTTPS (:8443 → 47472)</string>
+    <string name="gentle_shell_phone_access_enabled">تم تفعيل الوصول من الهاتف</string>
+    <string name="gentle_shell_phone_access_disabled">تم إيقاف الوصول من الهاتف</string>
 </resources>

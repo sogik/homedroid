@@ -327,6 +327,16 @@ class Config(ctx: Context) {
         get() = prefs.getString("custom_startup_script", "")!!
         set(v) = prefs.edit().putString("custom_startup_script", v).apply()
 
+    /** Whether the optional gentle-shell-server daemon runs alongside the gentle-shell module. */
+    var gentleShellServerEnabled: Boolean
+        get() = prefs.getBoolean("gentle_shell_server_enabled", false)
+        set(v) = prefs.edit().putBoolean("gentle_shell_server_enabled", v).apply()
+
+    /** Whether gentle-shell-server also exposes phone web access (--web=47472 + Tailscale Serve :8443). */
+    var gentleShellPhoneAccess: Boolean
+        get() = prefs.getBoolean("gentle_shell_phone_access", true)
+        set(v) = prefs.edit().putBoolean("gentle_shell_phone_access", v).apply()
+
     /** Another SSH server on the phone (Termux's, for one) may already hold 8022. */
     var sshPort: Int
         get() = prefs.getInt("ssh_port", DEFAULT_SSH_PORT).takeIf { validPort(it) } ?: DEFAULT_SSH_PORT

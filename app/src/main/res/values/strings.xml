@@ -655,4 +655,12 @@
     <string name="disclosure_install_updates_body">To update Homedroid from its dashboard, Android needs “Install unknown apps” turned on for Homedroid. Homedroid uses it only to install its own updates, which are checked against the release\'s SHA256SUMS and must be signed with the same key as this app. It installs nothing else, and Android still asks you to confirm each update. Android will open its settings next. You can turn it off at any time there.</string>
     <string name="update_allow_notification_title">Allow Homedroid updates</string>
     <string name="update_allow_notification_text">Tap to read why and open the Android setting</string>
+    <string name="gentle_shell_server_row">Gentle Shell Server</string>
+    <string name="gentle_shell_server_row_supporting">Enable remote Tailscale access on port 47471</string>
+    <string name="gentle_shell_server_enabled">Gentle Shell Server enabled</string>
+    <string name="gentle_shell_server_disabled">Gentle Shell Server disabled</string>
+    <string name="gentle_shell_phone_access_row">Phone access</string>
+    <string name="gentle_shell_phone_access_row_supporting">Expose web UI over Tailscale Serve HTTPS (:8443 → 47472)</string>
+    <string name="gentle_shell_phone_access_enabled">Phone access enabled</string>
+    <string name="gentle_shell_phone_access_disabled">Phone access disabled</string>
 </resources>

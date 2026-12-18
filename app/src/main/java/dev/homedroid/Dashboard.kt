@@ -274,6 +274,7 @@ class Dashboard(private val ctx: Context) {
             r.method == "POST" && seg == listOf("modules", "minecraft", "plugin") -> minecraftPlugin(r)
             r.method == "POST" && seg == listOf("modules", "minecraft", "plugin", "upload") -> minecraftPluginUpload(r)
             r.method == "POST" && seg == listOf("modules", "minecraft", "plugin", "delete") -> minecraftPluginDelete(r)
+            r.method == "POST" && seg == listOf("modules", GentleShellCore.APP_ID, "server") -> gentleShellServer(r)
             r.method == "POST" && seg.size == 3 && seg[0] in setOf("modules", "deploys") && seg[2] == "move" -> startMove(seg[0], seg[1], r)
             seg[0] == "deploys" && seg.size >= 3 && seg[2] in DeployApi.ACTIONS -> deployApi.handle(r, seg[1], seg[2], seg.drop(3), peer)
             r.method == "GET" && seg.size == 3 && seg[0] == "deploys" && seg[2] == "config" -> {
@@ -483,6 +484,11 @@ class Dashboard(private val ctx: Context) {
                     mcState = MinecraftCore.state(alpine.root, cfg.storageDir(a))
                     o.put("server", mcState.toJson())
                 }
+                if (a.id == GentleShellCore.APP_ID) {
+                    o.put("gentleShellServer", cfg.gentleShellServerEnabled)
+                    o.put("gentleShellPhoneAccess", cfg.gentleShellPhoneAccess)
+                    o.put("gentleShellServerRunning", daemon(GentleShellCore.SERVER_DAEMON)?.state == Supervisor.State.RUNNING)
+                }
                 if (!cfg.isDisabled(a.id)) {
                     AppAuth.statusFor(apps, a)?.let { o.put("loginSetup", it.toJson()) }
                 }
@@ -652,6 +658,35 @@ class Dashboard(private val ctx: Context) {
         alpineMigrationRefusal(apps.catalog.filter { it.id in ids }, r.json())?.let { return it }
         ServerService.updateAll(ctx, ids)
         return Response.json(JSONObject().put("ok", true).put("ids", jsonArray(ids)))
+    }
+
+    /** Toggles the optional gentle-shell-server daemon and phone access under the gentle-shell module. */
+    private fun gentleShellServer(r: Request): Response {
+        apps.catalog.firstOrNull { it.id == GentleShellCore.APP_ID && apps.isInstalled(it) }
+            ?: return Response.error(404, "Gentle Shell is not installed")
+        val settings = try {
+            GentleShellCore.parseSettings(String(r.body, Charsets.UTF_8), cfg.gentleShellPhoneAccess)
+        } catch (e: IllegalArgumentException) {
+            return Response.error(400, e.message ?: "Invalid request")
+        }
+        cfg.gentleShellServerEnabled = settings.serverEnabled
+        cfg.gentleShellPhoneAccess = settings.phoneAccess
+        val nextRoutes = GentleShellCore.syncTailscaleRoute(
+            cfg.tailscaleAppRoutes,
+            settings.serverEnabled && settings.phoneAccess,
+        )
+        val routesChanged = nextRoutes != cfg.tailscaleAppRoutes
+        if (routesChanged) cfg.tailscaleAppRoutes = nextRoutes
+        ServerService.reconcile(ctx)
+        if (routesChanged && cfg.tailscaleEnabled) {
+            Thread({ Tailscale(paths, cfg).apply() }, "homedroid-gs-tailscale").start()
+        }
+        return Response.json(
+            JSONObject()
+                .put("ok", true)
+                .put("serverEnabled", settings.serverEnabled)
+                .put("phoneAccess", settings.phoneAccess)
+        )
     }
 
     /** The Paper server's settings in the Minecraft folder, for the module card's server dialog. */

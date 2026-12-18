@@ -655,4 +655,12 @@
     <string name="disclosure_install_updates_body">Para actualizar Homedroid desde su panel, Android necesita que “Instalar apps desconocidas” esté activado para Homedroid. Homedroid lo usa solo para instalar sus propias actualizaciones, que se comprueban con el SHA256SUMS de la versión y deben estar firmadas con la misma clave que esta app. No instala nada más, y Android sigue pidiéndote que confirmes cada actualización. Android abrirá sus ajustes a continuación. Puedes desactivarlo en cualquier momento allí.</string>
     <string name="update_allow_notification_title">Permitir actualizaciones de Homedroid</string>
     <string name="update_allow_notification_text">Toca para ver el motivo y abrir el ajuste de Android</string>
+    <string name="gentle_shell_server_row">Gentle Shell Server</string>
+    <string name="gentle_shell_server_row_supporting">Activar acceso remoto por Tailscale en el puerto 47471</string>
+    <string name="gentle_shell_server_enabled">Gentle Shell Server activado</string>
+    <string name="gentle_shell_server_disabled">Gentle Shell Server desactivado</string>
+    <string name="gentle_shell_phone_access_row">Phone access</string>
+    <string name="gentle_shell_phone_access_row_supporting">Publicar interfaz web por Tailscale Serve HTTPS (:8443 → 47472)</string>
+    <string name="gentle_shell_phone_access_enabled">Phone access activado</string>
+    <string name="gentle_shell_phone_access_disabled">Phone access desactivado</string>
 </resources>

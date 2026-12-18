@@ -109,8 +109,21 @@ object Services {
             for (app in apps.installed().filterNot { c.isDisabled(it.id) || it.id in skipAppIds }) {
                 val dir = app.storagePath?.let { c.storageDir(app) }
                 if (app.services.isEmpty()) {
-                    val binds = if (dir != null) listOf(dir to app.storagePath!!) else emptyList()
-                    add(Spec(app.id, waitFor(dir, alpine.daemonCommand(app.id, app.run, app.env, binds)), procEnv))
+                    val baseBinds = if (dir != null) listOf(dir to app.storagePath!!) else emptyList()
+                    val runs = buildList {
+                        add(Triple(app.id, app.run, baseBinds))
+                        if (app.id == GentleShellCore.APP_ID && c.gentleShellServerEnabled) {
+                            val tsDir = java.io.File(p.root, "tailscale").also { it.mkdirs() }
+                            val gssBinds = baseBinds + listOf(
+                                p.bin.path to GentleShellCore.TAILSCALE_BIN_GUEST,
+                                tsDir.path to GentleShellCore.TAILSCALE_DIR_GUEST,
+                            )
+                            add(Triple(GentleShellCore.SERVER_DAEMON, GentleShellCore.serverCommand(c.gentleShellPhoneAccess), gssBinds))
+                        }
+                    }
+                    for ((name, runCmd, binds) in runs) {
+                        add(Spec(name, waitFor(dir, alpine.daemonCommand(name, runCmd, app.env, binds)), procEnv))
+                    }
                 } else {
                     for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv))
                 }

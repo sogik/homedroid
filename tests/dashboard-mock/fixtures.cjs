@@ -155,6 +155,8 @@ function createPhone({id, name, model, ips, variant = 'self', online = true, and
       networkCompressionThreshold: 256, gcProfile: 'default', entityDensity: 'default',
       resourcePack: '', resourcePackSha1: '', requireResourcePack: false, resourcePackPrompt: '',
       plugins: [{name: 'EssentialsX.jar', enabled: true, sizeBytes: 2048}, {name: 'WorldEdit.jar', enabled: false, sizeBytes: 1024}]},
+    gentleShellServer: false,
+    gentleShellPhoneAccess: true,
     updateChecking: false,
     alpineMigrationPending: self,
     // Per-service runtime state: {state, restarts, startingUntil}
@@ -516,6 +518,11 @@ function modules(p) {
     if (a.installed && def.id === 'minecraft') {
       o.server = minecraftState(p);
       if (a.enabled && !p.minecraft.eula) o.notice = 'The Minecraft EULA has to be accepted before the server can start. Accept it from this card, or set eula=true in the Minecraft folder under Files.';
+    }
+    if (a.installed && def.id === 'gentle-shell') {
+      o.gentleShellServer = !!p.gentleShellServer;
+      o.gentleShellPhoneAccess = p.gentleShellPhoneAccess !== false;
+      o.gentleShellServerRunning = !!(a.enabled && p.gentleShellServer);
     }
     o.services = serviceNames(def);
     if (a.installed && a.enabled && def.id === 'minecraft' && !p.minecraft.eula) {
