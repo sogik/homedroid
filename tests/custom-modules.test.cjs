@@ -25,6 +25,10 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.match(app.install, /npm install -g --force openmausbot@latest/);
   assert.match(app.run.join(' '), /serve --no-pair/);
+  // Optional Obscura browser: served on loopback CDP and handed to agent-browser.
+  assert.match(app.run[2], /obscura serve --port 9222/);
+  assert.match(app.run[2], /export AGENT_BROWSER_CDP=http:\/\/127\.0\.0\.1:9222/);
+  assert.match(app.run[2], /if \[ -x \/usr\/local\/bin\/obscura \]/);
   checkShSyntax('openmausbot.install', app.install);
   checkShSyntax('openmausbot.uninstall', app.uninstall);
   checkShSyntax('openmausbot.run', app.run[2]);
