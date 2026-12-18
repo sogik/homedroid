@@ -18,7 +18,7 @@ const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.c
 // Direct links: a dashboard menu is also served on its own path (mirrors DirectLinksCore.kt).
 // "mcp" is left out because /mcp belongs to MCP clients, not to a dashboard page.
 const TAB_PATHS = ['overview', 'modules', 'deploys', 'mail', 'files', 'databases', 'documents', 'network', 'wol', 'ir',
-  'domains', 'request-logs', 'ddns', 'firewall', 'port-forwarding', 'repeater', 'camera', 'cameras', 'cluster', 'desktop', 'battery', 'backups', 'ai', 'ssh', 'settings'];
+  'domains', 'request-logs', 'ddns', 'firewall', 'port-forwarding', 'repeater', 'camera', 'cameras', 'cluster', 'desktop', 'battery', 'backups', 'ai', 'ssh', 'stacks', 'settings'];
 const isTabPath = pathname => TAB_PATHS.includes(pathname.replace(/\/$/, '').slice(1));
 const fail = (code, message) => { throw Object.assign(new Error(message), {code}); };
 const need = (value, message = 'Not found') => value || fail(404, message);
@@ -588,6 +588,55 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
         }
       }, lines);
       return send(res, {ok: true, ids: targets.map(a => a.def.id)});
+    }
+    // Optional gentle-shell-server + phone access toggles under gentle-shell settings, matching Dashboard.kt.
+    if (s[0] === 'modules' && s[1] === 'gentle-shell' && s[2] === 'server' && method === 'POST') {
+      need(p.apps.find(a => a.def.id === 'gentle-shell' && a.installed), 'Gentle Shell is not installed');
+      if (typeof b.serverEnabled !== 'boolean') fail(400, 'serverEnabled must be true or false');
+      if (b.phoneAccess !== undefined && typeof b.phoneAccess !== 'boolean') fail(400, 'phoneAccess must be true or false');
+      p.gentleShellServer = b.serverEnabled;
+      if (b.phoneAccess !== undefined) p.gentleShellPhoneAccess = b.phoneAccess;
+      return send(res, {ok: true, serverEnabled: p.gentleShellServer, phoneAccess: !!p.gentleShellPhoneAccess});
+    }
+    // OCI Compose stacks API, matching Dashboard.kt.
+    if (s[0] === 'stacks' && s.length === 1 && method === 'GET') {
+      return send(res, {stacks: p.stacks || [], job: F.job(p)});
+    }
+    if (s[0] === 'stacks' && s.length === 1 && method === 'POST') {
+      const name = String(b.name || '').trim();
+      const yaml = String(b.yaml || '');
+      if (!name) fail(400, 'Stack name is required');
+      if (!/^\s*services:\s*$/m.test(yaml)) fail(400, "Missing top-level 'services:' section");
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stack';
+      const stack = {id, name, yaml, enabled: true, createdAt: Math.floor(F.now() / 1000),
+        services: [{name: 'app', image: 'nginx:1.27-alpine', daemon: `stack-${id}-app`, state: 'running', restarts: 0, ports: []}]};
+      p.stacks = [...(p.stacks || []).filter(x => x.id !== id), stack];
+      return send(res, {ok: true, stack});
+    }
+    if (s[0] === 'stacks' && s.length === 2 && method === 'PUT') {
+      const st = (p.stacks || []).find(x => x.id === s[1]);
+      if (!st) fail(404, `Unknown stack ${s[1]}`);
+      st.yaml = String(b.yaml || st.yaml);
+      return send(res, {ok: true, stack: st});
+    }
+    if (s[0] === 'stacks' && s.length === 3 && s[2] === 'toggle' && method === 'POST') {
+      const st = (p.stacks || []).find(x => x.id === s[1]);
+      if (!st) fail(404, `Unknown stack ${s[1]}`);
+      if (typeof b.enabled !== 'boolean') fail(400, 'enabled must be true or false');
+      st.enabled = b.enabled;
+      st.services.forEach(sv => { sv.state = b.enabled ? 'running' : 'stopped'; });
+      return send(res, {ok: true, enabled: st.enabled});
+    }
+    if (s[0] === 'stacks' && s.length === 3 && s[2] === 'pull' && method === 'POST') {
+      const st = (p.stacks || []).find(x => x.id === s[1]);
+      if (!st) fail(404, `Unknown stack ${s[1]}`);
+      return send(res, {ok: true});
+    }
+    if (s[0] === 'stacks' && s.length === 2 && method === 'DELETE') {
+      const prev = (p.stacks || []).length;
+      p.stacks = (p.stacks || []).filter(x => x.id !== s[1]);
+      if (p.stacks.length === prev) fail(404, `Unknown stack ${s[1]}`);
+      return send(res, {ok: true});
     }
     // The Paper server's settings and version picker, matching Dashboard.kt.
     if (s[0] === 'modules' && s[1] === 'minecraft' && s[2] === 'server' && (method === 'GET' || method === 'POST')) {

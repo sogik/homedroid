@@ -676,6 +676,18 @@
 <td><span class="cpu medium">medium</span></td>
 <td>PostgreSQL, Gunicorn and the background worker stay resident; processing uploaded media and scheduled posts uses more CPU briefly.</td>
 </tr>
+<tr>
+<th scope="row">OpenMausBot</th>
+<td>120–260 MB</td>
+<td><span class="cpu low">low</span></td>
+<td>Node.js harness and its own Tailscale node stay resident; CPU rises briefly while running tools.</td>
+</tr>
+<tr>
+<th scope="row">Gentle Shell</th>
+<td>80–220 MB</td>
+<td><span class="cpu medium">medium</span></td>
+<td>Engram memory server stays light at idle; enabling Gentle Shell Server and active agent sessions raise memory and CPU use.</td>
+</tr>
 </tbody>
 </table>
 </div>
