@@ -93,8 +93,9 @@ class Deploys(private val ctx: Context, private val paths: Paths) {
     // One lock for every instance: the dashboard, the hooks and the job queue each hold their own
     // Deploys, and they all read-modify-write the same file.
     fun all(): List<Deploy> = synchronized(LOCK) {
-        if (!file.exists()) emptyList()
-        else JSONArray(file.readText()).let { arr -> (0 until arr.length()).map { parse(arr.getJSONObject(it)) } }
+        deploysCache.get(file) { f ->
+            JSONArray(f.readText()).let { arr -> (0 until arr.length()).map { parse(arr.getJSONObject(it)) } }
+        } ?: emptyList()
     }
 
     fun get(id: String) = all().firstOrNull { it.id == id }
@@ -209,7 +210,10 @@ class Deploys(private val ctx: Context, private val paths: Paths) {
     fun remove(id: String) = synchronized(LOCK) { save(all().filterNot { it.id == id }) }
 
     fun state(d: Deploy, alpine: Alpine): DeployState {
-        fun read(name: String) = File(alpine.root, "srv/.homedroid/${d.id}.$name").takeIf { it.exists() }?.readText()?.trim()
+        fun read(name: String): String? {
+            val f = File(alpine.root, "srv/.homedroid/${d.id}.$name")
+            return stateFileCache.get(f) { runCatching { it.readText().trim() }.getOrNull() }
+        }
         return DeployState(read("commit"), read("runtime"), read("root"), read("error"))
     }
 
@@ -316,6 +320,7 @@ class Deploys(private val ctx: Context, private val paths: Paths) {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(JSONArray().apply { list.forEach { put(it.toStored()) } }.toString(2))
         tmp.renameTo(file)
+        deploysCache.invalidate(file)
     }
 
     private fun parse(o: JSONObject) = Deploy(
@@ -342,6 +347,8 @@ class Deploys(private val ctx: Context, private val paths: Paths) {
         fun serviceName(id: String) = "deploy-$id"
 
         private val LOCK = Any()
+        private val deploysCache = StatFileCache<List<Deploy>>(maxEntries = 4)
+        private val stateFileCache = StatFileCache<String?>()
 
         private val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
 

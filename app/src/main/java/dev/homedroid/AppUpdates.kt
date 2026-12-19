@@ -59,6 +59,7 @@ object AppUpdates {
             if (appId == null) onlineCache.clear() else onlineCache.remove(appId)
             stampFileCache.clear()
             apkInstalledCache.clear()
+            AppUpdatesCore.clearCaches()
             lastNetworkCheckMs = 0L
         }
     }

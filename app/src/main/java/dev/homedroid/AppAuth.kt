@@ -314,12 +314,16 @@ object AppAuth {
         }
     }
 
+    private val stateFileCache = StatFileCache<String?>(maxEntries = 16)
+
     private fun readState(configDir: File): String? {
         val file = File(configDir, AppAuthCore.STATE_FILE)
-        return try {
-            if (!file.isFile) null else file.readText().trim().lowercase().ifEmpty { null }
-        } catch (_: IOException) {
-            null
+        return stateFileCache.get(file) { f ->
+            try {
+                f.readText().trim().lowercase().ifEmpty { null }
+            } catch (_: IOException) {
+                null
+            }
         }
     }
 

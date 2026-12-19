@@ -174,6 +174,37 @@ class FileCacheCoreTest {
         assertFalse(SecretFileCore.hasValid(alpine, data, "@data/multi.ini", Regex("""^pass=(.+)$""")))
     }
 
+    @Test fun npmInstalledCacheReflectsUpdatesAndDeletions() {
+        val alpine = tmp.newFolder("alpine-npm")
+        val pkgDir = File(alpine, "usr/local/lib/node_modules/openmausbot").apply { mkdirs() }
+        val pkgJson = File(pkgDir, "package.json")
+
+        assertNull(AppUpdatesCore.readNpmInstalled(alpine, "openmausbot"))
+        pkgJson.writeText("""{"name":"openmausbot","version":"1.0.0"}""")
+        assertEquals("1.0.0", AppUpdatesCore.readNpmInstalled(alpine, "openmausbot"))
+
+        pkgJson.writeText("""{"name":"openmausbot","version":"1.2.34"}""")
+        assertEquals("1.2.34", AppUpdatesCore.readNpmInstalled(alpine, "openmausbot"))
+
+        assertTrue(pkgJson.delete())
+        assertNull(AppUpdatesCore.readNpmInstalled(alpine, "openmausbot"))
+    }
+
+    @Test fun minecraftApplyInvalidatesCachesForSameLengthUpdates() {
+        val root = tmp.newFolder("mc-cache-invalidation")
+        val s1 = MinecraftCore.apply(root, acceptEula = true, memoryMb = 1024, players = 10, viewDistance = 6, motd = "Alpha")
+        assertEquals(1024, s1.memoryMb)
+        assertEquals(10, s1.players)
+        assertEquals(6, s1.viewDistance)
+        assertEquals("Alpha", s1.motd)
+
+        val s2 = MinecraftCore.apply(root, memoryMb = 2048, players = 20, viewDistance = 8, motd = "Bravo")
+        assertEquals(2048, s2.memoryMb)
+        assertEquals(20, s2.players)
+        assertEquals(8, s2.viewDistance)
+        assertEquals("Bravo", s2.motd)
+    }
+
     @Test fun ttlCacheRespectsWindowInvalidationAndClockRegression() {
         val cache = TtlCache<Int>(ttlMs = 2000L)
         val calls = AtomicInteger(0)

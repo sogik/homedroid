@@ -137,7 +137,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/qbittorrent/.homedroid-webui"}
+        "password": {
+          "file": "/var/lib/qbittorrent/.homedroid-webui"
+        }
       },
       "text": "Web UI login: admin / {password} (also used by the torrent command, Radarr, Sonarr and Prowlarr; if you change it in Tools → Options → Web UI, update those too)"
     },
@@ -171,7 +173,10 @@
     },
     "notice": {
       "fields": {
-        "secret": {"file": "/var/lib/aria2/aria2.conf", "pattern": "^rpc-secret=(\\S+)$"}
+        "secret": {
+          "file": "/var/lib/aria2/aria2.conf",
+          "pattern": "^rpc-secret=(\\S+)$"
+        }
       },
       "text": "RPC on this phone only, port 6800, path /jsonrpc, secret {secret} (Radarr, Sonarr and Prowlarr are connected for you)"
     },
@@ -371,7 +376,9 @@
     "name": "Home Assistant",
     "description": "Home automation hub. Network and cloud integrations work; USB radios and Bluetooth need root.",
     "port": 8123,
-    "after": ["mosquitto"],
+    "after": [
+      "mosquitto"
+    ],
     "setupNotice": true,
     "size": "≈ 900 MB",
     "arches": [
@@ -406,12 +413,27 @@
     "port": 18830,
     "size": "≈ 15 MB",
     "openable": false,
-    "connection": { "username": "homedroid", "passwordFile": "/var/lib/homedroid-mosquitto/default-password" },
+    "connection": {
+      "username": "homedroid",
+      "passwordFile": "/var/lib/homedroid-mosquitto/default-password"
+    },
     "install": "apk add --no-cache mosquitto mosquitto-clients\numask 077\ndata=/var/lib/homedroid-mosquitto\nmkdir -p \"$data\"\nif [ ! -s \"$data/passwords\" ]; then\n  if [ ! -s \"$data/default-password\" ]; then\n    password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n    [ \"${#password}\" -eq 32 ]\n    printf '%s\\n' \"$password\" > \"$data/default-password.tmp\"\n    mv -f \"$data/default-password.tmp\" \"$data/default-password\"\n  fi\n  mosquitto_passwd -b -c \"$data/passwords.tmp\" homedroid \"$(cat \"$data/default-password\")\"\n  mv -f \"$data/passwords.tmp\" \"$data/passwords\"\nfi\nif [ ! -e \"$data/mosquitto.conf\" ]; then\n  cat > \"$data/mosquitto.conf.tmp\" <<'CONF'\n# proot already confines this service to Homedroid's unprivileged Android UID.\nuser root\nlistener 18830 0.0.0.0\nallow_anonymous false\npassword_file /var/lib/homedroid-mosquitto/passwords\npersistence true\npersistence_location /var/lib/homedroid-mosquitto/\nlog_dest stderr\nCONF\n  mv -f \"$data/mosquitto.conf.tmp\" \"$data/mosquitto.conf\"\nfi",
     "uninstall": "apk del mosquitto mosquitto-clients",
-    "data": ["/var/lib/homedroid-mosquitto"],
-    "run": ["/usr/sbin/mosquitto", "-c", "/var/lib/homedroid-mosquitto/mosquitto.conf"],
-    "update": { "kind": "apk", "packages": ["mosquitto", "mosquitto-clients"] }
+    "data": [
+      "/var/lib/homedroid-mosquitto"
+    ],
+    "run": [
+      "/usr/sbin/mosquitto",
+      "-c",
+      "/var/lib/homedroid-mosquitto/mosquitto.conf"
+    ],
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "mosquitto",
+        "mosquitto-clients"
+      ]
+    }
   },
   {
     "id": "immich",
@@ -530,7 +552,9 @@
     "env": {},
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/adguardhome/.initial-password"}
+        "password": {
+          "file": "/var/lib/adguardhome/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · DNS on port 1053; open the setup guide to point your devices at it"
     },
@@ -562,8 +586,12 @@
     },
     "notice": {
       "fields": {
-        "user": {"file": "/var/lib/stalwart/admin-user"},
-        "password": {"file": "/var/lib/stalwart/admin-password"}
+        "user": {
+          "file": "/var/lib/stalwart/admin-user"
+        },
+        "password": {
+          "file": "/var/lib/stalwart/admin-password"
+        }
       },
       "text": "Web admin login: {user} / {password} · open Mail in the dashboard for DNS records and mail app settings"
     },
@@ -598,7 +626,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/syncthing/.initial-password"}
+        "password": {
+          "file": "/var/lib/syncthing/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · show this phone's device ID under Actions → Show ID to pair your other devices"
     },
@@ -1364,7 +1394,7 @@
       "arm64",
       "amd64"
     ],
-    "install": "# OpenMausBot global npm package (https://github.com/milind-soni/OpenMausBot).\n# Clicking Update installs the latest published npm release.\napk add --no-cache nodejs npm ca-certificates curl git bash\nmkdir -p /root/.openmausbot /usr/local/bin\nnpm install -g --force openmausbot@latest\n# Obscura headless browser for the bots: Chrome cannot run under proot. Pinned release, checked against\n# its SHA-256. The glibc build runs on musl through gcompat plus a two-function shim compiled here.\nOBS_VER=0.2.9\ncase \"$(apk --print-arch)\" in\n  aarch64) OBS_T=aarch64-linux; OBS_SUM=ef709abd0ebe8f1c777c8bf6b143420a9469a4982e3426f3eb626adcf029a527 ;;\n  x86_64)  OBS_T=x86_64-linux; OBS_SUM=c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25 ;;\n  *) OBS_T=\"\" ;;\nesac\nif [ -n \"$OBS_T\" ] && [ \"$(cat /opt/obscura/.version 2>/dev/null)\" != \"$OBS_VER\" ]; then\n  apk add --no-cache gcompat\n  tmp=$(mktemp -d /tmp/obscura.XXXXXX)\n  url=\"https://github.com/h4ckf0r0day/obscura/releases/download/v$OBS_VER/obscura-$OBS_T.tar.gz\"\n  wget -q -O \"$tmp/o.tgz\" \"$url\" || { echo \"Download failed: $url\"; rm -rf \"$tmp\"; exit 1; }\n  echo \"$OBS_SUM  $tmp/o.tgz\" | sha256sum -c - >/dev/null || { echo \"Checksum mismatch for $url\"; rm -rf \"$tmp\"; exit 1; }\n  mkdir -p \"$tmp/x\"\n  tar xzf \"$tmp/o.tgz\" -C \"$tmp/x\" obscura obscura-worker || { echo \"Could not unpack $url\"; rm -rf \"$tmp\"; exit 1; }\n  if [ -f /opt/obscura/libgcompat-shim.so ]; then\n    cp /opt/obscura/libgcompat-shim.so \"$tmp/x/\"\n  else\n    apk add --no-cache --virtual .obscura-shim gcc musl-dev\n    printf \"%s\\n\" \"int mallopt(int p, int v) { (void)p; (void)v; return 1; }\" \"int __res_init(void) { return 0; }\" > \"$tmp/shim.c\"\n    gcc -shared -fPIC -O2 -o \"$tmp/x/libgcompat-shim.so\" \"$tmp/shim.c\"\n    apk del .obscura-shim >/dev/null\n  fi\n  chmod 755 \"$tmp/x/obscura\" \"$tmp/x/obscura-worker\" \"$tmp/x/libgcompat-shim.so\"\n  printf \"%s\" \"$OBS_VER\" > \"$tmp/x/.version\"\n  rm -rf /opt/obscura.new && mv \"$tmp/x\" /opt/obscura.new\n  rm -rf /opt/obscura && mv /opt/obscura.new /opt/obscura\n  printf \"%s\\n\" \"#!/bin/sh\" \"exec env LD_PRELOAD=/opt/obscura/libgcompat-shim.so /opt/obscura/obscura \\\"\\$@\\\"\" > /usr/local/bin/obscura.new\n  chmod 755 /usr/local/bin/obscura.new && mv /usr/local/bin/obscura.new /usr/local/bin/obscura\n  rm -rf \"$tmp\"\nfi",
+    "install": "# OpenMausBot global npm package (https://github.com/milind-soni/OpenMausBot).\n# Clicking Update installs the latest published npm release.\napk add --no-cache nodejs npm ca-certificates curl git bash\nmkdir -p /root/.openmausbot /usr/local/bin\nnpm install -g --force openmausbot@latest --no-audit --no-fund\nnpm cache clean --force >/dev/null 2>&1 || true\n# Obscura headless browser for the bots: Chrome cannot run under proot. Pinned release, checked against\n# its SHA-256. The glibc build runs on musl through gcompat plus a two-function shim compiled here.\nOBS_VER=0.2.9\ncase \"$(apk --print-arch)\" in\n  aarch64) OBS_T=aarch64-linux; OBS_SUM=ef709abd0ebe8f1c777c8bf6b143420a9469a4982e3426f3eb626adcf029a527 ;;\n  x86_64)  OBS_T=x86_64-linux; OBS_SUM=c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25 ;;\n  *) OBS_T=\"\" ;;\nesac\nif [ -n \"$OBS_T\" ] && [ \"$(cat /opt/obscura/.version 2>/dev/null)\" != \"$OBS_VER\" ]; then\n  apk add --no-cache gcompat\n  tmp=$(mktemp -d /tmp/obscura.XXXXXX)\n  url=\"https://github.com/h4ckf0r0day/obscura/releases/download/v$OBS_VER/obscura-$OBS_T.tar.gz\"\n  wget -q -O \"$tmp/o.tgz\" \"$url\" || { echo \"Download failed: $url\"; rm -rf \"$tmp\"; exit 1; }\n  echo \"$OBS_SUM  $tmp/o.tgz\" | sha256sum -c - >/dev/null || { echo \"Checksum mismatch for $url\"; rm -rf \"$tmp\"; exit 1; }\n  mkdir -p \"$tmp/x\"\n  tar xzf \"$tmp/o.tgz\" -C \"$tmp/x\" obscura obscura-worker || { echo \"Could not unpack $url\"; rm -rf \"$tmp\"; exit 1; }\n  if [ -f /opt/obscura/libgcompat-shim.so ]; then\n    cp /opt/obscura/libgcompat-shim.so \"$tmp/x/\"\n  else\n    apk add --no-cache --virtual .obscura-shim gcc musl-dev\n    printf \"%s\\n\" \"int mallopt(int p, int v) { (void)p; (void)v; return 1; }\" \"int __res_init(void) { return 0; }\" > \"$tmp/shim.c\"\n    gcc -shared -fPIC -O2 -o \"$tmp/x/libgcompat-shim.so\" \"$tmp/shim.c\"\n    apk del .obscura-shim >/dev/null\n  fi\n  chmod 755 \"$tmp/x/obscura\" \"$tmp/x/obscura-worker\" \"$tmp/x/libgcompat-shim.so\"\n  printf \"%s\" \"$OBS_VER\" > \"$tmp/x/.version\"\n  rm -rf /opt/obscura.new && mv \"$tmp/x\" /opt/obscura.new\n  rm -rf /opt/obscura && mv /opt/obscura.new /opt/obscura\n  printf \"%s\\n\" \"#!/bin/sh\" \"exec env LD_PRELOAD=/opt/obscura/libgcompat-shim.so /opt/obscura/obscura \\\"\\$@\\\"\" > /usr/local/bin/obscura.new\n  chmod 755 /usr/local/bin/obscura.new && mv /usr/local/bin/obscura.new /usr/local/bin/obscura\n  rm -rf \"$tmp\"\nfi",
     "uninstall": "npm uninstall -g openmausbot 2>/dev/null || rm -f /usr/local/bin/openmausbot /usr/bin/openmausbot\nrm -rf /opt/obscura /usr/local/bin/obscura",
     "data": [
       "/root/.openmausbot"
@@ -1372,12 +1402,13 @@
     "run": [
       "/bin/sh",
       "-ec",
-      "mkdir -p /root/.openmausbot\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\n# Chrome cannot run under proot; when the Obscura headless browser is installed, serve it over CDP\n# on loopback and point OpenMausBot's browser engine (agent-browser) at it instead.\nif [ -x /usr/local/bin/obscura ]; then\n  /usr/local/bin/obscura serve --port 9222 >/tmp/obscura.log 2>&1 &\n  i=0; until wget -qO- http://127.0.0.1:9222/json/version >/dev/null 2>&1 || [ \"$i\" -ge 30 ]; do sleep 0.5; i=$((i + 1)); done\n  export AGENT_BROWSER_CDP=http://127.0.0.1:9222\nfi\npub=\"\"\nif [ -x /usr/local/lib/homedroid/bin/tailscale ] && [ -S /run/homedroid-tailscale/tailscaled.sock ]; then\n  dns=$(/usr/local/lib/homedroid/bin/tailscale --socket=/run/homedroid-tailscale/tailscaled.sock status --json 2>/dev/null | sed -n 's/.*\"DNSName\":\"\\([^\"]*\\)\".*/\\1/p' | head -n1 | sed 's/\\.$//')\n  [ -n \"$dns\" ] && pub=\"https://$dns:8799\"\nfi\nif [ -n \"$pub\" ]; then\n  exec \"$bin\" serve --no-pair --public-url \"$pub\"\nfi\nexec \"$bin\" serve --no-pair"
+      "mkdir -p /root/.openmausbot\nbin=$(command -v openmausbot || true)\n[ -n \"$bin\" ] || { echo 'Missing openmausbot binary: reinstall the module'; exit 1; }\n# Chrome cannot run under proot; when the Obscura headless browser is installed, serve it over CDP\n# on loopback and point OpenMausBot's browser engine (agent-browser) at it instead.\nif [ -x /usr/local/bin/obscura ]; then\n  if ! wget -qO- http://127.0.0.1:9222/json/version >/dev/null 2>&1; then\n    /usr/local/bin/obscura serve --port 9222 >/tmp/obscura.log 2>&1 &\n    i=0; until wget -qO- http://127.0.0.1:9222/json/version >/dev/null 2>&1 || [ \"$i\" -ge 50 ]; do sleep 0.2; i=$((i + 1)); done\n  fi\n  export AGENT_BROWSER_CDP=http://127.0.0.1:9222\nfi\npub=\"\"\nif [ -x /usr/local/lib/homedroid/bin/tailscale ] && [ -S /run/homedroid-tailscale/tailscaled.sock ]; then\n  dns=$(/usr/local/lib/homedroid/bin/tailscale --socket=/run/homedroid-tailscale/tailscaled.sock status --json 2>/dev/null | sed -n 's/.*\"DNSName\":\"\\([^\"]*\\)\".*/\\1/p' | head -n1 | sed 's/\\.$//')\n  [ -n \"$dns\" ] && pub=\"https://$dns:8799\"\nfi\nif [ -n \"$pub\" ]; then\n  exec \"$bin\" serve --no-pair --public-url \"$pub\"\nfi\nexec \"$bin\" serve --no-pair"
     ],
     "env": {
       "HOME": "/root",
       "IS_SANDBOX": "1",
-      "CHROMIUM_USER_FLAGS": "--no-sandbox --disable-dev-shm-usage --disable-gpu"
+      "CHROMIUM_USER_FLAGS": "--no-sandbox --disable-dev-shm-usage --disable-gpu",
+      "NODE_OPTIONS": "--max-old-space-size=512"
     },
     "update": {
       "kind": "npm",
@@ -1395,7 +1426,7 @@
       "arm64",
       "amd64"
     ],
-    "install": "# Gentle Shell CLI + Pi + Engram memory + optional gentle-shell-server binary.\n# Clicking Update fetches the latest npm packages and verified GitHub releases.\napk add --no-cache ca-certificates curl git bash ripgrep nodejs npm openssh-server\nssh-keygen -A >/dev/null 2>&1 || true\nif [ ! -f /etc/ssh/sshd_homedroid.conf ]; then\n  cat > /etc/ssh/sshd_homedroid.conf <<'SSHCONF'\nPort 2222\nListenAddress 127.0.0.1\nHostKey /etc/ssh/ssh_host_ed25519_key\nAuthorizedKeysFile /etc/ssh/authorized_keys_root .ssh/authorized_keys\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nStrictModes no\nPidFile /tmp/sshd.pid\nSSHCONF\nfi\ncase \"$(apk --print-arch)\" in\n  aarch64) ENGRAM_ARCH=arm64; GSS_ARCH=aarch64 ;;\n  x86_64)  ENGRAM_ARCH=amd64; GSS_ARCH=x86_64 ;;\n  *) echo \"gentle-shell has no binary builds for this CPU\"; exit 1 ;;\nesac\nmkdir -p /root/.local/bin /root/.gentle-shell /root/.engram /usr/local/bin /usr/local/share\nnpm install -g --force gentle-pi@latest @earendil-works/pi-coding-agent@latest\n\n# Engram persistent memory server (static Go binary, verified against checksums.txt).\nENG_LATEST=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Gentleman-Programming/engram/releases/latest)\nENG_VER=${ENG_LATEST##*/tag/v}\ncase \"$ENG_VER\" in \"\"|*/*) echo \"Could not resolve latest engram release ($ENG_LATEST)\"; exit 1 ;; esac\nENG_BASE=\"https://github.com/Gentleman-Programming/engram/releases/download/v$ENG_VER\"\nENG_ASSET=\"engram_${ENG_VER}_linux_${ENGRAM_ARCH}.tar.gz\"\nTMP=$(mktemp -d /usr/local/share/gentle-shell-dl.XXXXXX)\ntrap 'rm -rf \"$TMP\"' EXIT\ncurl -fsSL --retry 3 -o \"$TMP/$ENG_ASSET\" \"$ENG_BASE/$ENG_ASSET\"\ncurl -fsSL --retry 3 -o \"$TMP/engram-checksums.txt\" \"$ENG_BASE/checksums.txt\"\nENG_SUM=$(awk -v name=\"$ENG_ASSET\" '$2 == name || $2 == \"*\" name { print $1 }' \"$TMP/engram-checksums.txt\")\n[ -n \"$ENG_SUM\" ] || { echo \"$ENG_ASSET missing from checksums.txt\"; exit 1; }\nprintf '%s  %s\\n' \"$ENG_SUM\" \"$TMP/$ENG_ASSET\" | sha256sum -c - >/dev/null\ntar xzf \"$TMP/$ENG_ASSET\" -C \"$TMP\" engram\nchmod 755 \"$TMP/engram\"\nmv \"$TMP/engram\" /usr/local/bin/engram.new\nmv /usr/local/bin/engram.new /usr/local/bin/engram\nprintf '%s' \"$ENG_VER\" > /usr/local/share/engram.version.new\nmv /usr/local/share/engram.version.new /usr/local/share/engram.version\n\n# Optional gentle-shell-server static Linux binary (verified against SHA256SUMS).\nGSS_LATEST=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Gentleman-Programming/gentle-shell-gpui/releases/latest)\nGSS_VER=${GSS_LATEST##*/tag/v}\ncase \"$GSS_VER\" in \"\"|*/*) echo \"Could not resolve latest gentle-shell-server release ($GSS_LATEST)\"; exit 1 ;; esac\nGSS_BASE=\"https://github.com/Gentleman-Programming/gentle-shell-gpui/releases/download/v$GSS_VER\"\nGSS_ASSET=\"gentle-shell-server-$GSS_VER-linux-$GSS_ARCH.tar.gz\"\ncurl -fsSL --retry 3 -o \"$TMP/$GSS_ASSET\" \"$GSS_BASE/$GSS_ASSET\"\ncurl -fsSL --retry 3 -o \"$TMP/SHA256SUMS\" \"$GSS_BASE/SHA256SUMS\"\nGSS_SUM=$(awk -v name=\"$GSS_ASSET\" '$2 == name || $2 == \"*\" name { print $1 }' \"$TMP/SHA256SUMS\")\n[ -n \"$GSS_SUM\" ] || { echo \"$GSS_ASSET missing from SHA256SUMS\"; exit 1; }\nprintf '%s  %s\\n' \"$GSS_SUM\" \"$TMP/$GSS_ASSET\" | sha256sum -c - >/dev/null\ntar xzf \"$TMP/$GSS_ASSET\" -C \"$TMP\"\nGSS_BIN=\"$TMP/gentle-shell-server-$GSS_VER/gentle-shell-server\"\n[ -x \"$GSS_BIN\" ] || { echo \"Archive missing gentle-shell-server binary\"; exit 1; }\nchmod 755 \"$GSS_BIN\"\nmv \"$GSS_BIN\" /usr/local/bin/gentle-shell-server.new\nmv /usr/local/bin/gentle-shell-server.new /usr/local/bin/gentle-shell-server\nln -sf /usr/local/bin/gentle-shell-server /root/.local/bin/gentle-shell-server\nprintf '%s' \"$GSS_VER\" > /usr/local/share/gentle-shell-server.version.new\nmv /usr/local/share/gentle-shell-server.version.new /usr/local/share/gentle-shell-server.version",
+    "install": "# Gentle Shell CLI + Pi + Engram memory + optional gentle-shell-server binary.\n# Clicking Update fetches the latest npm packages and verified GitHub releases.\napk add --no-cache ca-certificates curl git bash ripgrep nodejs npm openssh-server\nssh-keygen -A >/dev/null 2>&1 || true\nif [ ! -f /etc/ssh/sshd_homedroid.conf ]; then\n  cat > /etc/ssh/sshd_homedroid.conf <<'SSHCONF'\nPort 2222\nListenAddress 127.0.0.1\nHostKey /etc/ssh/ssh_host_ed25519_key\nAuthorizedKeysFile /etc/ssh/authorized_keys_root .ssh/authorized_keys\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nStrictModes no\nUseDNS no\nGSSAPIAuthentication no\nPidFile /tmp/sshd.pid\nSSHCONF\nelse\n  grep -q '^UseDNS ' /etc/ssh/sshd_homedroid.conf || printf 'UseDNS no\\nGSSAPIAuthentication no\\n' >> /etc/ssh/sshd_homedroid.conf\nfi\ncase \"$(apk --print-arch)\" in\n  aarch64) ENGRAM_ARCH=arm64; GSS_ARCH=aarch64 ;;\n  x86_64)  ENGRAM_ARCH=amd64; GSS_ARCH=x86_64 ;;\n  *) echo \"gentle-shell has no binary builds for this CPU\"; exit 1 ;;\nesac\nmkdir -p /root/.local/bin /root/.gentle-shell /root/.engram /usr/local/bin /usr/local/share\nnpm install -g --force gentle-pi@latest @earendil-works/pi-coding-agent@latest --no-audit --no-fund\nnpm cache clean --force >/dev/null 2>&1 || true\n\n# Engram persistent memory server (static Go binary, verified against checksums.txt).\nENG_LATEST=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Gentleman-Programming/engram/releases/latest)\nENG_VER=${ENG_LATEST##*/tag/v}\ncase \"$ENG_VER\" in \"\"|*/*) echo \"Could not resolve latest engram release ($ENG_LATEST)\"; exit 1 ;; esac\nTMP=$(mktemp -d /usr/local/share/gentle-shell-dl.XXXXXX)\ntrap 'rm -rf \"$TMP\"' EXIT\nif [ \"$(cat /usr/local/share/engram.version 2>/dev/null)\" != \"$ENG_VER\" ] || [ ! -x /usr/local/bin/engram ]; then\n  ENG_BASE=\"https://github.com/Gentleman-Programming/engram/releases/download/v$ENG_VER\"\n  ENG_ASSET=\"engram_${ENG_VER}_linux_${ENGRAM_ARCH}.tar.gz\"\n  curl -fsSL --retry 3 -o \"$TMP/$ENG_ASSET\" \"$ENG_BASE/$ENG_ASSET\"\n  curl -fsSL --retry 3 -o \"$TMP/engram-checksums.txt\" \"$ENG_BASE/checksums.txt\"\n  ENG_SUM=$(awk -v name=\"$ENG_ASSET\" '$2 == name || $2 == \"*\" name { print $1 }' \"$TMP/engram-checksums.txt\")\n  [ -n \"$ENG_SUM\" ] || { echo \"$ENG_ASSET missing from checksums.txt\"; exit 1; }\n  printf '%s  %s\\n' \"$ENG_SUM\" \"$TMP/$ENG_ASSET\" | sha256sum -c - >/dev/null\n  tar xzf \"$TMP/$ENG_ASSET\" -C \"$TMP\" engram\n  chmod 755 \"$TMP/engram\"\n  mv \"$TMP/engram\" /usr/local/bin/engram.new\n  mv /usr/local/bin/engram.new /usr/local/bin/engram\n  printf '%s' \"$ENG_VER\" > /usr/local/share/engram.version.new\n  mv /usr/local/share/engram.version.new /usr/local/share/engram.version\nfi\n\n# Optional gentle-shell-server static Linux binary (verified against SHA256SUMS).\nGSS_LATEST=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/Gentleman-Programming/gentle-shell-gpui/releases/latest)\nGSS_VER=${GSS_LATEST##*/tag/v}\ncase \"$GSS_VER\" in \"\"|*/*) echo \"Could not resolve latest gentle-shell-server release ($GSS_LATEST)\"; exit 1 ;; esac\nif [ \"$(cat /usr/local/share/gentle-shell-server.version 2>/dev/null)\" != \"$GSS_VER\" ] || [ ! -x /usr/local/bin/gentle-shell-server ]; then\n  GSS_BASE=\"https://github.com/Gentleman-Programming/gentle-shell-gpui/releases/download/v$GSS_VER\"\n  GSS_ASSET=\"gentle-shell-server-$GSS_VER-linux-$GSS_ARCH.tar.gz\"\n  curl -fsSL --retry 3 -o \"$TMP/$GSS_ASSET\" \"$GSS_BASE/$GSS_ASSET\"\n  curl -fsSL --retry 3 -o \"$TMP/SHA256SUMS\" \"$GSS_BASE/SHA256SUMS\"\n  GSS_SUM=$(awk -v name=\"$GSS_ASSET\" '$2 == name || $2 == \"*\" name { print $1 }' \"$TMP/SHA256SUMS\")\n  [ -n \"$GSS_SUM\" ] || { echo \"$GSS_ASSET missing from SHA256SUMS\"; exit 1; }\n  printf '%s  %s\\n' \"$GSS_SUM\" \"$TMP/$GSS_ASSET\" | sha256sum -c - >/dev/null\n  tar xzf \"$TMP/$GSS_ASSET\" -C \"$TMP\"\n  GSS_BIN=\"$TMP/gentle-shell-server-$GSS_VER/gentle-shell-server\"\n  [ -x \"$GSS_BIN\" ] || { echo \"Archive missing gentle-shell-server binary\"; exit 1; }\n  chmod 755 \"$GSS_BIN\"\n  mv \"$GSS_BIN\" /usr/local/bin/gentle-shell-server.new\n  mv /usr/local/bin/gentle-shell-server.new /usr/local/bin/gentle-shell-server\n  ln -sf /usr/local/bin/gentle-shell-server /root/.local/bin/gentle-shell-server\n  printf '%s' \"$GSS_VER\" > /usr/local/share/gentle-shell-server.version.new\n  mv /usr/local/share/gentle-shell-server.version.new /usr/local/share/gentle-shell-server.version\nfi",
     "uninstall": "npm uninstall -g gentle-pi @earendil-works/pi-coding-agent 2>/dev/null || true\nrm -f /usr/local/bin/engram /usr/local/share/engram.version /usr/local/bin/gentle-shell-server /root/.local/bin/gentle-shell-server /usr/local/share/gentle-shell-server.version",
     "data": [
       "/root/.gentle-shell",
@@ -1412,7 +1443,8 @@
       "IS_SANDBOX": "1",
       "ENGRAM_HOST": "127.0.0.1",
       "ENGRAM_PORT": "7437",
-      "PATH": "/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      "PATH": "/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "GOMEMLIMIT": "128MiB"
     },
     "update": {
       "kind": "npm",
