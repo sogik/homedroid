@@ -33,7 +33,7 @@ object GentleShellCore {
         val runLine = if (flags.isEmpty()) "exec \"\$bin\" run" else "exec \"\$bin\" run $flags"
         val mapPhoneRoute = if (phoneAccess) {
             "  (\n" +
-                "    j=0; while [ ! -s /root/.local/state/gentle-shell-server/web-prefix ] && [ \"\$j\" -lt 40 ]; do sleep 0.5; j=\$((j + 1)); done\n" +
+                "    j=0; while [ ! -s /root/.local/state/gentle-shell-server/web-prefix ] && [ \"\$j\" -lt 100 ]; do sleep 0.2; j=\$((j + 1)); done\n" +
                 "    prefix=\$(cat /root/.local/state/gentle-shell-server/web-prefix 2>/dev/null | tr -d '\\r\\n')\n" +
                 "    if [ -n \"\$prefix\" ]; then\n" +
                 "      P=\"/\${prefix#/}\"\n" +
@@ -54,7 +54,7 @@ object GentleShellCore {
                 "ts_bin=$TAILSCALE_BIN_GUEST/tailscale\n" +
                 "ts_sock=$TAILSCALE_DIR_GUEST/tailscaled.sock\n" +
                 "if [ -x \"\$ts_bin\" ]; then\n" +
-                "  i=0; while [ ! -S \"\$ts_sock\" ] && [ \"\$i\" -lt 30 ]; do sleep 0.5; i=\$((i + 1)); done\n" +
+                "  i=0; while [ ! -S \"\$ts_sock\" ] && [ \"\$i\" -lt 75 ]; do sleep 0.2; i=\$((i + 1)); done\n" +
                 "  cat > /tmp/homedroid-tailscale <<'TS'\n" +
                 "#!/bin/sh\n" +
                 "exec $TAILSCALE_BIN_GUEST/tailscale --socket=$TAILSCALE_DIR_GUEST/tailscaled.sock \"\$@\"\n" +

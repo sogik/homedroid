@@ -460,7 +460,7 @@ object MinecraftCore {
         val dir = dir(root, storageDir)
         val props = readProperties(File(dir, "server.properties"))
         val settings = File(dir, "homedroid.txt")
-        val version = versionFile(root).takeIf { it.isFile }?.readText()?.trim()?.ifEmpty { null }
+        val version = textCache.get(versionFile(root)) { it.readText().trim().ifEmpty { null } }
         val javaMajor = readJavaMajor(javaFile(root), version)
         val viewDistance = (props["view-distance"]?.toIntOrNull() ?: 6)
             .coerceIn(VIEW_DISTANCE_MIN, VIEW_DISTANCE_MAX)
@@ -500,7 +500,7 @@ object MinecraftCore {
     }
 
     private fun readJavaMajor(file: File, versionStamp: String?): Int {
-        val recorded = file.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+        val recorded = textCache.get(file) { it.readText().trim() }?.toIntOrNull()
         if (recorded in SUPPORTED_JAVA_MAJORS) return recorded!!
         val mc = minecraftVersion(versionStamp) ?: return DEFAULT_JAVA_MAJOR
         return when {
@@ -569,7 +569,11 @@ object MinecraftCore {
         val newEntityDensity = entityDensity ?: preset["entityDensity"] as? String
 
         val dir = dir(root, storageDir).also { it.mkdirs() }
-        if (acceptEula == true) File(dir, "eula.txt").writeText("# $EULA_URL\neula=true\n")
+        if (acceptEula == true) {
+            val eulaFile = File(dir, "eula.txt")
+            eulaFile.writeText("# $EULA_URL\neula=true\n")
+            linesCache.invalidate(eulaFile)
+        }
 
         val settings = LinkedHashMap<String, String>()
         memoryMb?.let { settings["xmx-mb"] = it.toString() }
@@ -838,29 +842,34 @@ object MinecraftCore {
         .put("versions", JSONArray(versions))
 
     /** Exactly the line the run script's `grep -q '^eula=true$'` looks for (tolerating CRLF). */
+    private val textCache = StatFileCache<String?>(maxEntries = 16)
+    private val linesCache = StatFileCache<List<String>>(maxEntries = 16)
+    private val propsCache = StatFileCache<Map<String, String>>(maxEntries = 16)
+    private val XMX_RE = Regex("^xmx-mb=(\\d{1,7})$")
+
     private fun eulaAccepted(file: File): Boolean =
-        file.isFile && file.readLines().any { it.trimEnd('\r') == "eula=true" }
+        linesCache.get(file) { it.readLines() }?.any { it.trimEnd('\r') == "eula=true" } == true
 
     /** The heap from homedroid.txt, as the run script reads it; anything else falls back. */
     private fun readMemory(file: File): Int {
-        if (!file.isFile) return DEFAULT_MEMORY_MB
-        val mb = file.readLines().firstNotNullOfOrNull { line ->
-            Regex("^xmx-mb=(\\d{1,7})$").find(line.trimEnd('\r'))?.groupValues?.get(1)?.toIntOrNull()
+        val lines = linesCache.get(file) { it.readLines() } ?: return DEFAULT_MEMORY_MB
+        val mb = lines.firstNotNullOfOrNull { line ->
+            XMX_RE.find(line.trimEnd('\r'))?.groupValues?.get(1)?.toIntOrNull()
         }
         return mb?.coerceIn(MEMORY_MIN_MB, MEMORY_MAX_MB) ?: DEFAULT_MEMORY_MB
     }
 
     /** server.properties as a map; comments and unknown keys are not its business. */
-    private fun readProperties(file: File): Map<String, String> {
-        val map = LinkedHashMap<String, String>()
-        if (!file.isFile) return map
-        for (line in file.readLines()) {
-            val key = propertyKey(line) ?: continue
-            val trimmed = line.trim()
-            map[key] = trimmed.substring(trimmed.indexOf('=') + 1)
-        }
-        return map
-    }
+    private fun readProperties(file: File): Map<String, String> =
+        propsCache.get(file) { f ->
+            val map = LinkedHashMap<String, String>()
+            for (line in f.readLines()) {
+                val key = propertyKey(line) ?: continue
+                val trimmed = line.trim()
+                map[key] = trimmed.substring(trimmed.indexOf('=') + 1)
+            }
+            map
+        } ?: emptyMap()
 
     /**
      * Rewrites server.properties one line at a time so comments, blank lines and unknown keys
@@ -886,6 +895,7 @@ object MinecraftCore {
         }
         for ((key, value) in changes) if (value != null && !written[key]!!) lines.add("$key=$value")
         file.writeText(lines.joinToString("") { "$it\n" })
+        propsCache.invalidate(file)
     }
 
     /** The key of a `key=value` line, or null for comments, blanks and anything else. */
@@ -899,8 +909,8 @@ object MinecraftCore {
 
     /** A `key=value` value from homedroid.txt, tolerating CRLF line endings. */
     private fun settingValue(file: File, key: String): String? {
-        if (!file.isFile) return null
-        for (line in file.readLines()) {
+        val lines = linesCache.get(file) { it.readLines() } ?: return null
+        for (line in lines) {
             val trimmed = line.trimEnd('\r').trim()
             if (propertyKey(trimmed) != key) continue
             return trimmed.substring(trimmed.indexOf('=') + 1).trim()
@@ -929,6 +939,7 @@ object MinecraftCore {
         }
         for ((key, value) in settings) if (written[key] != true) lines.add("$key=$value")
         file.writeText(lines.joinToString("") { "$it\n" })
+        linesCache.invalidate(file)
     }
 
     /** The preset whose six optimization values all match, or `custom` when none of them does. */

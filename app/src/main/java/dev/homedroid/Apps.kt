@@ -92,7 +92,7 @@ class AppDef(
 
 /** The app directory: what can be installed, and what is. */
 class Apps(ctx: Context, private val paths: Paths) {
-    val catalog: List<AppDef> = ctx.assets.open("apps.json").bufferedReader().use { parse(it.readText()) }
+    val catalog: List<AppDef> = loadCatalog(ctx)
 
     private val dir = File(paths.root, "apps").also { it.mkdirs() }
 
@@ -160,6 +160,17 @@ class Apps(ctx: Context, private val paths: Paths) {
     }
 
     companion object {
+        @Volatile private var cachedCatalog: List<AppDef>? = null
+
+        private fun loadCatalog(ctx: Context): List<AppDef> {
+            cachedCatalog?.let { return it }
+            return synchronized(this) {
+                cachedCatalog?.let { return@synchronized it }
+                ctx.assets.open("apps.json").bufferedReader().use { parse(it.readText()) }
+                    .also { cachedCatalog = it }
+            }
+        }
+
         fun parse(json: String): List<AppDef> {
             val arr = JSONArray(json)
             return (0 until arr.length()).map { i ->

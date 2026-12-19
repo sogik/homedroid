@@ -398,6 +398,12 @@ object AppUpdatesCore {
     fun eligibleForUpdateAll(installedIds: List<String>, statuses: Map<String, UpdateInfo>): List<String> =
         installedIds.filter { statuses[it]?.eligible == true }
 
+    private val npmPackageCache = StatFileCache<String?>()
+
+    internal fun clearCaches() {
+        npmPackageCache.clear()
+    }
+
     fun readNpmInstalled(alpineRoot: File, packageName: String?): String? {
         val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() && !it.contains("..") } ?: return null
         val candidates = listOf(
@@ -405,8 +411,9 @@ object AppUpdatesCore {
             File(alpineRoot, "usr/lib/node_modules/$pkg/package.json"),
         )
         for (file in candidates) {
-            if (!file.isFile) continue
-            val ver = runCatching { JSONObject(file.readText()).optString("version").trim() }.getOrNull()
+            val ver = npmPackageCache.get(file) { f ->
+                runCatching { JSONObject(f.readText()).optString("version").trim() }.getOrNull()?.ifEmpty { null }
+            }
             if (!ver.isNullOrEmpty()) return ver
         }
         return null

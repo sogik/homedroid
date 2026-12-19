@@ -164,7 +164,8 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
 
     private val reposFile get() = File(root, "etc/apk/repositories")
 
-    private fun readRepositories(): String = runCatching { reposFile.readText() }.getOrDefault("")
+    private fun readRepositories(): String =
+        reposCache.get(reposFile) { runCatching { it.readText() }.getOrDefault("") } ?: ""
 
     /** Release branch this rootfs installs packages from (such as "3.24"), or null if unknown. */
     fun branch(): String? = AlpineBranchCore.branchOf(readRepositories())
@@ -195,9 +196,11 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
                 meta.mkdirs()
                 migrationMarker.writeText(old)
                 reposFile.writeText(AlpineBranchCore.rewriteRepositories(old))
+                reposCache.invalidate(reposFile)
                 val rc = run("apk update", log)
                 if (rc != 0) {
                     reposFile.writeText(old)
+                    reposCache.invalidate(reposFile)
                     migrationMarker.delete()
                     return rc
                 }
@@ -561,5 +564,7 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
             }
             return md.digest().joinToString("") { "%02x".format(it) }
         }
+
+        private val reposCache = StatFileCache<String>(maxEntries = 4)
     }
 }
