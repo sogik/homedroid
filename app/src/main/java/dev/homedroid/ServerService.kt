@@ -856,6 +856,8 @@ class ServerService : Service() {
             val alpine = Alpine(this, p)
             val arch = Oci.archFor(p.libDir)
             alpine.ensure(Jobs::line)
+            val oci = Oci(arch, zstd = { input -> alpineZstdStream(alpine, input) })
+            val resolv = alpine.resolvConfText()
             for (svc in stack.services) {
                 val dir = stacks.imageDir(stack.id, svc.name)
                 if (!forcePull && Oci.isUpToDate(dir, svc.image)) {
@@ -863,11 +865,10 @@ class ServerService : Service() {
                 } else {
                     Jobs.line("${svc.name}: pulling ${svc.image}")
                     Jobs.clearProgress()
-                    Oci(arch, zstd = { input -> alpineZstdStream(alpine, input) })
-                        .pull(svc.image, dir, Jobs::line) { done, total -> Jobs.reportBytes(done, total) }
+                    oci.pull(svc.image, dir, Jobs::line) { done, total -> Jobs.reportBytes(done, total) }
                     Jobs.clearProgress()
                 }
-                alpine.prepareRootfs(dir)
+                alpine.prepareRootfs(dir, resolv)
             }
             val restartNames = if (forcePull) {
                 stack.services.map { ComposeCore.daemonName(stack.id, it.name) }.toSet()
@@ -891,11 +892,14 @@ class ServerService : Service() {
         Jobs.begin("Removing ${stack.name}", "stack-$id")
         var err: String? = null
         try {
+            val alpine = Alpine(this, p)
             reconcileSupervisor()
             for (svc in stack.services) {
-                stacks.imageDir(stack.id, svc.name).deleteRecursively()
+                val dir = stacks.imageDir(stack.id, svc.name)
+                alpine.removeGuestHost(dir)
+                alpine.removeGuestHost(File("${dir.path}.partial"))
             }
-            if (deleteData) stacks.stackDir(stack.id).deleteRecursively()
+            if (deleteData) alpine.removeGuestHost(stacks.stackDir(stack.id))
             Jobs.line("Removed stack ${stack.name}")
         } catch (e: Exception) {
             err = e.message ?: e.javaClass.simpleName

@@ -20,6 +20,8 @@ import java.io.InputStream
 class Tar(private val root: File, private val oci: Boolean = false) {
     private val rootPath = root.canonicalPath
     private val added = HashSet<String>()
+    private val scratch = ByteArray(64 * 1024)
+    private val padBuf = ByteArray(BLOCK)
 
     fun extract(input: InputStream) {
         root.mkdirs()
@@ -34,10 +36,10 @@ class Tar(private val root: File, private val oci: Boolean = false) {
             if (size < 0) throw IOException("invalid tar size")
             val type = header[156].toInt().toChar()
             when (type) {
-                'L' -> { longName = String(readData(input, size)).trimEnd('\u0000'); continue }
-                'K' -> { longLink = String(readData(input, size)).trimEnd('\u0000'); continue }
-                'x' -> { pax = parsePax(readData(input, size)); continue }
-                'g' -> { skip(input, size); continue }
+                'L' -> { longName = String(readData(input, size, padBuf)).trimEnd('\u0000'); continue }
+                'K' -> { longLink = String(readData(input, size, padBuf)).trimEnd('\u0000'); continue }
+                'x' -> { pax = parsePax(readData(input, size, padBuf)); continue }
+                'g' -> { skip(input, size, scratch, padBuf); continue }
             }
             val prefix = string(header, 345, 155)
             val shortName = string(header, 0, 100)
@@ -50,12 +52,12 @@ class Tar(private val root: File, private val oci: Boolean = false) {
 
             val rel = normalize(name)
             if (rel == null) {
-                skip(input, size)
+                skip(input, size, scratch, padBuf)
                 continue
             }
             val base = rel.substringAfterLast('/')
             if (oci && base.startsWith(WHITEOUT)) {
-                skip(input, size)
+                skip(input, size, scratch, padBuf)
                 val dir = rel.substringBeforeLast('/', "")
                 if (base == OPAQUE) clearDir(dir) else delete(join(dir, base.removePrefix(WHITEOUT)))
                 continue
@@ -80,7 +82,7 @@ class Tar(private val root: File, private val oci: Boolean = false) {
                     }
                 }
                 '1' -> {
-                    skip(input, size)
+                    skip(input, size, scratch, padBuf)
                     val source = normalize(link)?.let { resolve(it, followLast = true) }
                     deleteHost(target)
                     target.parentFile?.mkdirs()
@@ -90,11 +92,11 @@ class Tar(private val root: File, private val oci: Boolean = false) {
                 '0', '\u0000', '7' -> {
                     deleteHost(target)
                     target.parentFile?.mkdirs()
-                    target.outputStream().use { out -> copy(input, out, size) }
-                    skipPadding(input, size)
+                    target.outputStream().use { out -> copy(input, out, size, scratch) }
+                    skipPadding(input, size, padBuf)
                     chmod(target, mode or 0x180)
                 }
-                else -> skip(input, size) // devices and fifos can't be created by apps
+                else -> skip(input, size, scratch, padBuf) // devices and fifos can't be created by apps
             }
         }
     }
@@ -218,10 +220,10 @@ class Tar(private val root: File, private val oci: Boolean = false) {
             return out
         }
 
-        private fun readFully(input: InputStream, buf: ByteArray): Boolean {
+        private fun readFully(input: InputStream, buf: ByteArray, len: Int = buf.size): Boolean {
             var n = 0
-            while (n < buf.size) {
-                val r = input.read(buf, n, buf.size - n)
+            while (n < len) {
+                val r = input.read(buf, n, len - n)
                 if (r < 0) {
                     if (n == 0) return false
                     throw EOFException("truncated tar")
@@ -231,16 +233,15 @@ class Tar(private val root: File, private val oci: Boolean = false) {
             return true
         }
 
-        private fun readData(input: InputStream, size: Long): ByteArray {
+        private fun readData(input: InputStream, size: Long, padBuf: ByteArray): ByteArray {
             if (size !in 0..(1L shl 20)) throw IOException("tar metadata too large")
             val data = ByteArray(size.toInt())
             if (!readFully(input, data) && size > 0) throw EOFException("truncated tar")
-            skipPadding(input, size)
+            skipPadding(input, size, padBuf)
             return data
         }
 
-        private fun copy(input: InputStream, out: java.io.OutputStream, size: Long) {
-            val buf = ByteArray(64 * 1024)
+        private fun copy(input: InputStream, out: java.io.OutputStream, size: Long, buf: ByteArray) {
             var left = size
             while (left > 0) {
                 val r = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
@@ -250,14 +251,14 @@ class Tar(private val root: File, private val oci: Boolean = false) {
             }
         }
 
-        private fun skip(input: InputStream, size: Long) {
-            copy(input, NullOutput, size)
-            skipPadding(input, size)
+        private fun skip(input: InputStream, size: Long, buf: ByteArray, padBuf: ByteArray) {
+            copy(input, NullOutput, size, buf)
+            skipPadding(input, size, padBuf)
         }
 
-        private fun skipPadding(input: InputStream, size: Long) {
+        private fun skipPadding(input: InputStream, size: Long, padBuf: ByteArray) {
             val pad = ((BLOCK - size % BLOCK) % BLOCK).toInt()
-            if (pad > 0) readFully(input, ByteArray(pad))
+            if (pad > 0) readFully(input, padBuf, pad)
         }
 
         private object NullOutput : java.io.OutputStream() {

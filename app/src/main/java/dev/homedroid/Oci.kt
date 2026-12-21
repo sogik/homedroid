@@ -18,13 +18,20 @@ class ImageConfig(
     val workdir: String,
 ) {
     companion object {
+        private val configCache = StatFileCache<ImageConfig?>()
+
         fun read(rootfs: File): ImageConfig? {
             val f = File(rootfs, Oci.CONFIG_FILE)
-            if (!f.exists()) return null
-            val c = JSONObject(f.readText())
-            fun list(key: String) = c.optJSONArray(key)?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
-            val env = list("Env").associate { it.substringBefore('=') to it.substringAfter('=', "") }
-            return ImageConfig(list("Entrypoint"), list("Cmd"), env, c.optString("WorkingDir").ifEmpty { "/" })
+            return configCache.get(f) { file ->
+                val c = JSONObject(file.readText())
+                fun list(key: String) = c.optJSONArray(key)?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
+                val env = list("Env").associate { it.substringBefore('=') to it.substringAfter('=', "") }
+                ImageConfig(list("Entrypoint"), list("Cmd"), env, c.optString("WorkingDir").ifEmpty { "/" })
+            }
+        }
+
+        internal fun invalidate(rootfs: File) {
+            configCache.invalidate(File(rootfs, Oci.CONFIG_FILE))
         }
     }
 }
@@ -60,30 +67,37 @@ class Oci(
 
         val partial = File(dest.path + ".partial")
         partial.deleteRecursivelyNoFollow()
-        val tar = Tar(partial, oci = true)
-        val layers = manifest.getJSONArray("layers")
-        val total = totalLayerBytes(layers)
-        var doneBefore = 0L
-        onProgress?.invoke(0, total)
-        for (i in 0 until layers.length()) {
-            val layer = layers.getJSONObject(i)
-            val digest = layer.getString("digest")
-            val type = layer.optString("mediaType")
-            if (!supportsLayer(type)) throw IOException("unsupported layer type $type")
-            log("  layer ${i + 1}/${layers.length()}: ${layer.optLong("size") shr 20} MB")
-            open(image, "blobs/$digest", "*/*").use { raw ->
-                // Counts the compressed bytes read from the registry, which is what the manifest's sizes are.
-                val counted = if (onProgress == null) raw
-                else JobProgressCore.CountingInputStream(raw) { n -> onProgress(doneBefore + n, total) }
-                extractLayer(counted, type, digest, tar::extract, zstd)
+        try {
+            val tar = Tar(partial, oci = true)
+            val layers = manifest.getJSONArray("layers")
+            val total = totalLayerBytes(layers)
+            var doneBefore = 0L
+            onProgress?.invoke(0, total)
+            for (i in 0 until layers.length()) {
+                val layer = layers.getJSONObject(i)
+                val digest = layer.getString("digest")
+                val type = layer.optString("mediaType")
+                if (!supportsLayer(type)) throw IOException("unsupported layer type $type")
+                log("  layer ${i + 1}/${layers.length()}: ${layer.optLong("size") shr 20} MB")
+                open(image, "blobs/$digest", "*/*").use { raw ->
+                    // Counts the compressed bytes read from the registry, which is what the manifest's sizes are.
+                    val counted = if (onProgress == null) raw
+                    else JobProgressCore.CountingInputStream(raw) { n -> onProgress(doneBefore + n, total) }
+                    extractLayer(counted, type, digest, tar::extract, zstd)
+                }
+                doneBefore += layer.optLong("size")
             }
-            doneBefore += layer.optLong("size")
+            File(partial, CONFIG_FILE).writeText(config.getJSONObject("config").toString())
+            writeMeta(partial, ref, resolvedDigest ?: configDigest)
+            dest.deleteRecursivelyNoFollow()
+            if (!partial.renameTo(dest)) throw IOException("could not move image into place")
+            ImageConfig.invalidate(dest)
+            installedRefCache.invalidate(File(dest, META_FILE))
+            log("  done")
+        } catch (t: Throwable) {
+            runCatching { partial.deleteRecursivelyNoFollow() }
+            throw t
         }
-        File(partial, CONFIG_FILE).writeText(config.getJSONObject("config").toString())
-        writeMeta(partial, ref, resolvedDigest ?: configDigest)
-        dest.deleteRecursivelyNoFollow()
-        if (!partial.renameTo(dest)) throw IOException("could not move image into place")
-        log("  done")
     }
 
     private class ImageRef(val registry: String, val repo: String, val reference: String) {
@@ -162,10 +176,17 @@ class Oci(
         val realm = params["realm"] ?: throw IOException("bad auth challenge")
         val service = params["service"]?.let { "&service=$it" }.orEmpty()
         val scope = params["scope"] ?: "repository:${image.repo}:pull"
-        val c = URL("$realm?scope=$scope$service").openConnection() as HttpURLConnection
-        if (c.responseCode != 200) throw IOException("token request failed: HTTP ${c.responseCode}")
-        val o = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
-        return o.optString("token").ifEmpty { o.getString("access_token") }
+        val c = (URL("$realm?scope=$scope$service").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 30_000
+        }
+        try {
+            if (c.responseCode != 200) throw IOException("token request failed: HTTP ${c.responseCode}")
+            val o = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
+            return o.optString("token").ifEmpty { o.getString("access_token") }
+        } finally {
+            c.disconnect()
+        }
     }
 
     companion object {
