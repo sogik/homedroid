@@ -87,4 +87,43 @@ class ComposeCoreTest {
         )
         assertEquals(stack, ComposeCore.fromJson(ComposeCore.toJson(stack)))
     }
+
+    @Test fun detectsGuestEnvBinaryIncludingDanglingSymlinksAndScratchRootfs() {
+        val scratchDir = java.nio.file.Files.createTempDirectory("compose-scratch").toFile()
+        val alpineDir = java.nio.file.Files.createTempDirectory("compose-alpine").toFile()
+        val regularDir = java.nio.file.Files.createTempDirectory("compose-regular").toFile()
+        try {
+            assertFalse(ComposeCore.hasGuestEnvBinary(scratchDir))
+
+            val alpineUsrBin = java.io.File(alpineDir, "usr/bin").apply { mkdirs() }
+            java.nio.file.Files.createSymbolicLink(
+                java.io.File(alpineUsrBin, "env").toPath(),
+                java.nio.file.Paths.get("/bin/busybox"),
+            )
+            assertTrue(ComposeCore.hasGuestEnvBinary(alpineDir))
+
+            val regularUsrBin = java.io.File(regularDir, "usr/bin").apply { mkdirs() }
+            java.io.File(regularUsrBin, "env").writeText("")
+            assertTrue(ComposeCore.hasGuestEnvBinary(regularDir))
+        } finally {
+            scratchDir.deleteRecursively()
+            alpineDir.deleteRecursively()
+            regularDir.deleteRecursively()
+        }
+    }
+
+    @Test fun resolvesProcessEnvForStandardAndScratchImages() {
+        val procEnv = mapOf("PROOT_LOADER" to "/app/lib/libproot-loader.so", "PROOT_TMP_DIR" to "/tmp")
+        val imageEnv = mapOf("PATH" to "/usr/bin:/bin", "WHOAMI_PORT_NUMBER" to "80", "PROOT_LOADER" to "spoof")
+        val serviceEnv = mapOf("WHOAMI_PORT_NUMBER" to "8088", "CUSTOM" to "yes")
+
+        assertEquals(procEnv, ComposeCore.resolveProcessEnv(procEnv, imageEnv, serviceEnv, useEnvBinary = true))
+
+        val scratchEnv = ComposeCore.resolveProcessEnv(procEnv, imageEnv, serviceEnv, useEnvBinary = false)
+        assertEquals("8088", scratchEnv["WHOAMI_PORT_NUMBER"])
+        assertEquals("yes", scratchEnv["CUSTOM"])
+        assertEquals("/usr/bin:/bin", scratchEnv["PATH"])
+        assertEquals("/app/lib/libproot-loader.so", scratchEnv["PROOT_LOADER"])
+        assertEquals("/tmp", scratchEnv["PROOT_TMP_DIR"])
+    }
 }

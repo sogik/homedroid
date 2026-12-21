@@ -5717,7 +5717,7 @@ const stacksCopy = {
     cancel: 'Cancelar',
   },
 };
-const STACK_TEMPLATE = `services:\n  app:\n    image: nginx:1.27-alpine\n    ports:\n      - "8088:80"\n    volumes:\n      - app_data:/usr/share/nginx/html\n`;
+const STACK_TEMPLATE = `services:\n  web:\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n      - "8080:8080"\n    volumes:\n      - app_data:/usr/share/nginx/html\n`;
 let stacksData = null;
 async function renderStacks() {
   const locale = (typeof moduleConnectionLocale === 'function' ? moduleConnectionLocale() : 'en');
