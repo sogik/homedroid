@@ -369,16 +369,23 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
     fun removeGuestHost(dir: File) = removeTree(dir)
 
     /** Network config for a rootfs (Alpine or an image); DNS servers change with the network. */
-    fun prepareRootfs(dir: File) {
+    fun prepareRootfs(dir: File, resolvConf: String = DnsConfig.resolvConf(dnsServers())) {
         val etc = File(dir, "etc").also { it.mkdirs() }
-        File(etc, "resolv.conf").let {
-            it.delete() // images often ship it as a symlink into /run
-            it.writeText(DnsConfig.resolvConf(dnsServers()))
+        File(etc, "resolv.conf").let { f ->
+            val unchanged = !java.nio.file.Files.isSymbolicLink(f.toPath()) && f.isFile &&
+                runCatching { f.readText() == resolvConf }.getOrDefault(false)
+            if (!unchanged) {
+                f.delete() // images often ship it as a symlink into /run
+                f.writeText(resolvConf)
+            }
         }
         File(etc, "hosts").let {
             if (!it.exists() || it.length() == 0L) it.writeText("127.0.0.1 localhost\n::1 localhost\n")
         }
     }
+
+    /** Current `/etc/resolv.conf` contents for this phone's active network / custom DNS. */
+    fun resolvConfText(): String = DnsConfig.resolvConf(dnsServers())
 
     /**
      * Jellyfin can't drive MediaCodec, but it can drive V4L2 encoders. The shim takes their

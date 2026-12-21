@@ -153,4 +153,51 @@ class OciTest {
         assertEquals(blob.size.toLong(), seen.last())
         assertTrue("running totals only grow", seen.zipWithNext().all { (a, b) -> b >= a })
     }
+
+    @Test fun imageConfigCachesReplacesInvalidatesAndEvictsOnDelete() {
+        val dir = tmp.newFolder("img-cache")
+        val cfgFile = File(dir, Oci.CONFIG_FILE)
+        assertNull(ImageConfig.read(dir))
+
+        cfgFile.writeText("""{"Entrypoint":["/a"],"Cmd":["1"],"Env":["K=v1"],"WorkingDir":"/w1"}""")
+        val first = ImageConfig.read(dir)!!
+        assertSame(first, ImageConfig.read(dir))
+
+        val tmpFile = File(dir, Oci.CONFIG_FILE + ".tmp")
+        tmpFile.writeText("""{"Entrypoint":["/b"],"Cmd":["2"],"Env":["K=v2"],"WorkingDir":"/w2"}""")
+        assertTrue(tmpFile.renameTo(cfgFile))
+        val updated = ImageConfig.read(dir)!!
+        assertNotSame(first, updated)
+        assertEquals(listOf("/b"), updated.entrypoint)
+        assertEquals("/w2", updated.workdir)
+
+        ImageConfig.invalidate(dir)
+        assertNotSame(updated, ImageConfig.read(dir))
+
+        assertTrue(cfgFile.delete())
+        assertNull(ImageConfig.read(dir))
+    }
+
+    @Test fun imageConfigConcurrentReadsAndInvalidationsAreThreadSafe() {
+        val dir = tmp.newFolder("img-concurrent")
+        File(dir, Oci.CONFIG_FILE).writeText(
+            """{"Entrypoint":["/srv"],"Cmd":["--ok"],"Env":["A=1","B=2"],"WorkingDir":"/app"}"""
+        )
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val tasks = (0 until 8).map { idx ->
+                java.util.concurrent.Callable {
+                    repeat(200) { iter ->
+                        if (idx == 0 && iter % 20 == 0) ImageConfig.invalidate(dir)
+                        val cfg = ImageConfig.read(dir)!!
+                        assertEquals(listOf("/srv"), cfg.entrypoint)
+                        assertEquals(mapOf("A" to "1", "B" to "2"), cfg.env)
+                    }
+                }
+            }
+            pool.invokeAll(tasks).forEach { it.get() }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }
