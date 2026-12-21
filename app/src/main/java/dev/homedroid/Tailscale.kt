@@ -100,7 +100,7 @@ class Tailscale(private val p: Paths, private val c: Config) {
         // Every route runs even when one fails: a single bad route must not drop the others.
         for (command in plan) {
             val reset = command.getOrNull(1) == "reset"
-            val (rc, out) = cli(command, if (reset) 15 else 20)
+            val (rc, out) = cliServe(command, if (reset) 15 else 20)
             if (rc == 0) continue
             // The CLI asks the admin to turn on HTTPS or Funnel for the tailnet and prints where.
             val message = out.lines().firstOrNull { "https://login.tailscale.com" in it }?.trim()?.let { "Needs a tailnet setting: $it" }
@@ -110,7 +110,7 @@ class Tailscale(private val p: Paths, private val c: Config) {
         // Re-apply Gentle Shell Server's SSH bridge (:2222) and optional secret-path Phone access
         // route (:8443 -> 47472$P) after serve reset so editing Tailscale routes never wipes them.
         if (File(p.root, "apps/${GentleShellCore.APP_ID}").exists() && !c.isDisabled(GentleShellCore.APP_ID) && c.gentleShellServerEnabled) {
-            cli(
+            cliServe(
                 listOf(
                     "serve", "--bg",
                     "--tcp=${GentleShellCore.SSH_BRIDGE_PORT}",
@@ -124,12 +124,24 @@ class Tailscale(private val p: Paths, private val c: Config) {
                 if (rawPrefix.isNotEmpty()) {
                     val path = "/" + rawPrefix.trimStart('/')
                     val target = "http://127.0.0.1:${GentleShellCore.SERVER_PORT}$path"
-                    cli(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=$path", target), 20)
-                    cli(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=/", target), 20)
+                    cliServe(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=$path", target), 20)
+                    cliServe(listOf("serve", "--bg", "--https=${GentleShellCore.PHONE_ACCESS_HTTPS_PORT}", "--set-path=/", target), 20)
                 }
             }
         }
         return error
+    }
+
+    /** Retries `tailscale serve` on optimistic-concurrency ETag races with concurrent callers (e.g. gentle-shell-server). */
+    private fun cliServe(command: List<String>, timeoutSeconds: Long): Pair<Int, String> {
+        var res = cli(command, timeoutSeconds)
+        var attempt = 1
+        while (res.first != 0 && "etag mismatch" in res.second.lowercase() && attempt < 4) {
+            Thread.sleep(300L * attempt)
+            res = cli(command, timeoutSeconds)
+            attempt++
+        }
+        return res
     }
 
     fun logout(): String? = synchronized(LOCK) {
