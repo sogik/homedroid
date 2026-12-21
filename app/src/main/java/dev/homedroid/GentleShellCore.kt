@@ -35,8 +35,7 @@ object GentleShellCore {
         StrictModes no
         AllowTcpForwarding yes
         UseDNS no
-        GSSAPIAuthentication no
-        SetEnv PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SHELL=/bin/bash
+        SetEnv PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SHELL=/bin/bash GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale
         PidFile /tmp/sshd.pid
     """.trimIndent()
 
@@ -60,11 +59,32 @@ object GentleShellCore {
         } == true
 
     /**
+     * Returns the first trimmed non-empty line if it starts with a supported OpenSSH public key
+     * prefix (`ssh-ed25519 `, `ssh-rsa `, or `ecdsa-sha2-`), or null otherwise.
+     */
+    fun parsePublicKey(raw: String?): String? {
+        val line = raw?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: return null
+        return if (
+            line.startsWith("ssh-ed25519 ") ||
+            line.startsWith("ssh-rsa ") ||
+            line.startsWith("ecdsa-sha2-")
+        ) line else null
+    }
+
+    private fun tailscaleWrapperSnippet(): String =
+        "  cat > /tmp/homedroid-tailscale <<'TS'\n" +
+            "#!/bin/sh\n" +
+            "exec $TAILSCALE_BIN_GUEST/tailscale --socket=$TAILSCALE_DIR_GUEST/tailscaled.sock \"\$@\"\n" +
+            "TS\n" +
+            "  chmod 755 /tmp/homedroid-tailscale\n"
+
+    /**
      * Command to run the optional gentle-shell-server daemon inside Alpine.
      * Wires `GENTLE_SHELL_TAILSCALE` to Homedroid's tailscaled socket so both `--tailnet`
      * remote access (port 47471) and `--web=47472` phone access resolve this phone's tailnet host.
-     * When [phoneAccess] is true, also maps Tailscale Serve HTTPS `:8443` (`/` and `$P`) to
-     * `http://127.0.0.1:47472$P` using `/root/.local/state/gentle-shell-server/web-prefix`.
+     * When [phoneAccess] is true, also keeps watching `/root/.local/state/gentle-shell-server/web-prefix`
+     * for the lifetime of the server and maps Tailscale Serve HTTPS `:8443` (`/` and `$P`) to
+     * `http://127.0.0.1:47472$P`.
      */
     fun serverCommand(phoneAccess: Boolean = false): List<String> {
         // Android userspace-networking tailscaled cannot bind 100.x.y.z directly (os error 99),
@@ -73,13 +93,23 @@ object GentleShellCore {
         val runLine = if (flags.isEmpty()) "exec \"\$bin\" run" else "exec \"\$bin\" run $flags"
         val mapPhoneRoute = if (phoneAccess) {
             "  (\n" +
-                "    j=0; while [ ! -s /root/.local/state/gentle-shell-server/web-prefix ] && [ \"\$j\" -lt 100 ]; do sleep 0.2; j=\$((j + 1)); done\n" +
-                "    prefix=\$(cat /root/.local/state/gentle-shell-server/web-prefix 2>/dev/null | tr -d '\\r\\n')\n" +
-                "    if [ -n \"\$prefix\" ]; then\n" +
-                "      P=\"/\${prefix#/}\"\n" +
-                "      /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=\"\$P\" \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1 || true\n" +
-                "      /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=/ \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1 || true\n" +
-                "    fi\n" +
+                "    parent=\$\$\n" +
+                "    last_prefix=\"\"\n" +
+                "    while kill -0 \"\$parent\" 2>/dev/null; do\n" +
+                "      if [ -s /root/.local/state/gentle-shell-server/web-prefix ]; then\n" +
+                "        prefix=\$(cat /root/.local/state/gentle-shell-server/web-prefix 2>/dev/null | tr -d '\\r\\n')\n" +
+                "        if [ -n \"\$prefix\" ] && [ \"\$prefix\" != \"\$last_prefix\" ]; then\n" +
+                "          P=\"/\${prefix#/}\"\n" +
+                "          if /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=\"\$P\" \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1 && \\\n" +
+                "             /tmp/homedroid-tailscale serve --bg --https=$PHONE_ACCESS_HTTPS_PORT --set-path=/ \"http://127.0.0.1:$SERVER_PORT\$P\" >/dev/null 2>&1; then\n" +
+                "            last_prefix=\"\$prefix\"\n" +
+                "          fi\n" +
+                "        fi\n" +
+                "        sleep 15\n" +
+                "      else\n" +
+                "        sleep 2\n" +
+                "      fi\n" +
+                "    done\n" +
                 "  ) &\n"
         } else {
             ""
@@ -87,7 +117,11 @@ object GentleShellCore {
         return listOf(
             "/bin/sh",
             "-ec",
-            "mkdir -p /root/.gentle-shell /root/.local/state /tmp\n" +
+            "mkdir -p /root/.gentle-shell /root/.local/state /root/.ssh /tmp\n" +
+                "chmod 700 /root/.ssh\n" +
+                "if [ ! -f /root/.ssh/id_ed25519 ] && command -v ssh-keygen >/dev/null 2>&1; then\n" +
+                "  ssh-keygen -t ed25519 -N \"\" -f /root/.ssh/id_ed25519 -C \"homedroid-gentle-shell\" >/dev/null 2>&1 || true\n" +
+                "fi\n" +
                 "bin=/usr/local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || bin=/root/.local/bin/gentle-shell-server\n" +
                 "[ -x \"\$bin\" ] || { echo 'Missing gentle-shell-server binary: reinstall the module'; exit 1; }\n" +
@@ -95,11 +129,7 @@ object GentleShellCore {
                 "ts_sock=$TAILSCALE_DIR_GUEST/tailscaled.sock\n" +
                 "if [ -x \"\$ts_bin\" ]; then\n" +
                 "  i=0; while [ ! -S \"\$ts_sock\" ] && [ \"\$i\" -lt 75 ]; do sleep 0.2; i=\$((i + 1)); done\n" +
-                "  cat > /tmp/homedroid-tailscale <<'TS'\n" +
-                "#!/bin/sh\n" +
-                "exec $TAILSCALE_BIN_GUEST/tailscale --socket=$TAILSCALE_DIR_GUEST/tailscaled.sock \"\$@\"\n" +
-                "TS\n" +
-                "  chmod 755 /tmp/homedroid-tailscale\n" +
+                tailscaleWrapperSnippet() +
                 "  export GENTLE_SHELL_TAILSCALE=/tmp/homedroid-tailscale\n" +
                 "  /tmp/homedroid-tailscale serve --bg --tcp=$SSH_BRIDGE_PORT tcp://127.0.0.1:$SSH_BRIDGE_PORT >/dev/null 2>&1 || true\n" +
                 mapPhoneRoute +
@@ -112,6 +142,7 @@ object GentleShellCore {
      * The Desktop SSH bridge (loopback :2222) as its own supervised daemon, in the foreground (-D)
      * so the Supervisor restarts it if it dies. Tailscale Serve publishes it on the tailnet.
      * Rewrites `/etc/ssh/sshd_homedroid.conf` on every start so existing installs are upgraded automatically.
+     * Also writes `/tmp/homedroid-tailscale` so SSH-invoked `gentle-shell-server stdio` can reach tailscaled.
      */
     fun sshBridgeCommand(): List<String> = listOf(
         "/bin/sh",
@@ -119,6 +150,9 @@ object GentleShellCore {
         "mkdir -p /run/sshd /etc/ssh /tmp\n" +
             "[ -x /usr/sbin/sshd ] || { echo 'Missing sshd: reinstall the Gentle Shell module'; exit 1; }\n" +
             "[ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A >/dev/null 2>&1 || true\n" +
+            "if [ -x \"$TAILSCALE_BIN_GUEST/tailscale\" ]; then\n" +
+            tailscaleWrapperSnippet() +
+            "fi\n" +
             "cat > /etc/ssh/sshd_homedroid.conf <<'SSHCONF'\n" +
             sshdConfig() + "\n" +
             "SSHCONF\n" +

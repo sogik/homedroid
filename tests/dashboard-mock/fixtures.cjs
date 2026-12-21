@@ -541,6 +541,7 @@ function modules(p) {
       o.gentleShellSshTarget = tsDns ? `ssh://root@${tsDns}:2222` : null;
       o.gentleShellPhoneUrl = p.gentleShellPhoneAccess && tsDns ? `https://${tsDns}:8443` : null;
       o.gentleShellHasKeys = Boolean(p.ssh && Array.isArray(p.ssh.keys) && p.ssh.keys.length > 0);
+      o.gentleShellPublicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey homedroid-gentle-shell';
     }
     o.services = serviceNames(def);
     if (a.installed && a.enabled && def.id === 'minecraft' && !p.minecraft.eula) {

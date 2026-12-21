@@ -535,6 +535,13 @@ class Dashboard(private val ctx: Context) {
                         if (cfg.gentleShellPhoneAccess) (GentleShellCore.phoneAccessUrl(tsDns) ?: JSONObject.NULL) else JSONObject.NULL,
                     )
                     o.put("gentleShellHasKeys", hasKeys)
+                    val pubKeyFile = File(alpine.root, "root/.ssh/id_ed25519.pub")
+                    val publicKey = if (pubKeyFile.isFile) {
+                        runCatching { GentleShellCore.parsePublicKey(pubKeyFile.readText()) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    if (publicKey != null) o.put("gentleShellPublicKey", publicKey)
                 }
                 if (a.id == OpenMausBotCore.APP_ID && !cfg.isDisabled(a.id) &&
                     daemonsByName[a.serviceNames.firstOrNull()]?.state == Supervisor.State.RUNNING

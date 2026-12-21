@@ -5411,6 +5411,9 @@ const gentleShellCardCopy = {
     noKeys: 'Add your SSH public key in Settings → Authorized keys to connect from Gentle Desktop.',
     phoneLabel: 'Phone access:',
     openPhone: 'Open Phone access',
+    pubKeyLabel: 'Host outbound SSH key:',
+    copyPubKey: 'Copy public key',
+    copiedPubKey: 'Public key copied',
   },
   'pt-BR': {
     connect: 'Conectar pelo Gentle Desktop:',
@@ -5419,6 +5422,9 @@ const gentleShellCardCopy = {
     noKeys: 'Adicione sua chave pública SSH em Configurações → Chaves autorizadas para conectar pelo Gentle Desktop.',
     phoneLabel: 'Acesso pelo celular:',
     openPhone: 'Abrir acesso pelo celular',
+    pubKeyLabel: 'Chave SSH de saída do host:',
+    copyPubKey: 'Copiar chave pública',
+    copiedPubKey: 'Chave pública copiada',
   },
   es: {
     connect: 'Conectar desde Gentle Desktop:',
@@ -5427,6 +5433,9 @@ const gentleShellCardCopy = {
     noKeys: 'Añade tu clave pública SSH en Ajustes → Claves autorizadas para conectar desde Gentle Desktop.',
     phoneLabel: 'Acceso desde el móvil:',
     openPhone: 'Abrir acceso móvil',
+    pubKeyLabel: 'Clave SSH saliente del host:',
+    copyPubKey: 'Copiar clave pública',
+    copiedPubKey: 'Clave pública copiada',
   },
   ar: {
     connect: 'الاتصال من Gentle Desktop:',
@@ -5435,6 +5444,9 @@ const gentleShellCardCopy = {
     noKeys: 'أضف مفتاح SSH العام في الإعدادات ← المفاتيح المصرح بها للاتصال من Gentle Desktop.',
     phoneLabel: 'الوصول من الهاتف:',
     openPhone: 'فتح الوصول من الهاتف',
+    pubKeyLabel: 'مفتاح SSH الصادر للمضيف:',
+    copyPubKey: 'نسخ المفتاح العام',
+    copiedPubKey: 'تم نسخ المفتاح العام',
   },
   ru: {
     connect: 'Подключение из Gentle Desktop:',
@@ -5443,6 +5455,9 @@ const gentleShellCardCopy = {
     noKeys: 'Добавьте открытый ключ SSH в Настройки → Авторизованные ключи для подключения из Gentle Desktop.',
     phoneLabel: 'Доступ с телефона:',
     openPhone: 'Открыть доступ с телефона',
+    pubKeyLabel: 'Исходящий SSH-ключ хоста:',
+    copyPubKey: 'Копировать открытый ключ',
+    copiedPubKey: 'Открытый ключ скопирован',
   },
   'zh-TW': {
     connect: '從 Gentle Desktop 連線：',
@@ -5451,6 +5466,9 @@ const gentleShellCardCopy = {
     noKeys: '請在「設定 → 授權金鑰」中加入 SSH 公鑰，以從 Gentle Desktop 連線。',
     phoneLabel: '手機存取：',
     openPhone: '開啟手機存取',
+    pubKeyLabel: '主機外連 SSH 金鑰：',
+    copyPubKey: '複製公鑰',
+    copiedPubKey: '已複製公鑰',
   },
 };
 function gentleShellInfo(x) {
@@ -5471,6 +5489,12 @@ function gentleShellInfo(x) {
     parts.push(
       `<div class="notice info" lang="${locale}"${dir}>${icon('external')}<span>${esc(copy.phoneLabel)} <code translate="no">${esc(x.gentleShellPhoneUrl)}</code></span>`
       + `<a class="btn sm" href="${esc(x.gentleShellPhoneUrl)}" target="_blank" rel="noopener">${esc(copy.openPhone)}</a></div>`
+    );
+  }
+  if (x.gentleShellPublicKey) {
+    parts.push(
+      `<div class="notice info" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.pubKeyLabel)}</span>`
+      + `<button type="button" class="btn ghost sm" data-act="copy" data-text="${esc(x.gentleShellPublicKey)}" data-what="${esc(copy.copiedPubKey)}" title="${esc(copy.copyPubKey)}" aria-label="${esc(copy.copyPubKey)}">${icon('copy')}<span>${esc(copy.copyPubKey)}</span></button></div>`
     );
   }
   return parts.join('');

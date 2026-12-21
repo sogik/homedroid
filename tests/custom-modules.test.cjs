@@ -54,9 +54,13 @@ test('gentle-shell catalog module installs gentle-shell, engram and optional gen
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.equal(app.env.ENGRAM_PORT, '7437');
   assert.match(app.install, /npm install -g --force gentle-pi@latest @earendil-works\/pi-coding-agent@latest/);
+  assert.match(app.install, /openssh-server openssh-client/);
+  assert.match(app.install, /mkdir -p \/root\/\.ssh && chmod 700 \/root\/\.ssh/);
+  assert.match(app.install, /ssh-keygen -t ed25519 -N "" -f \/root\/\.ssh\/id_ed25519 -C "homedroid-gentle-shell"/);
   assert.match(app.install, /AuthorizedKeysFile \/etc\/ssh\/authorized_keys_homedroid \/etc\/ssh\/authorized_keys_root \.ssh\/authorized_keys/);
   assert.match(app.install, /AllowTcpForwarding yes/);
-  assert.match(app.install, /SetEnv PATH=\/root\/\.local\/bin:\/usr\/local\/sbin:\/usr\/local\/bin:\/usr\/sbin:\/usr\/bin:\/sbin:\/bin HOME=\/root SHELL=\/bin\/bash/);
+  assert.doesNotMatch(app.install, /GSSAPIAuthentication/);
+  assert.match(app.install, /SetEnv PATH=\/root\/\.local\/bin:\/usr\/local\/sbin:\/usr\/local\/bin:\/usr\/sbin:\/usr\/bin:\/sbin:\/bin HOME=\/root SHELL=\/bin\/bash GENTLE_SHELL_TAILSCALE=\/tmp\/homedroid-tailscale/);
   assert.match(app.install, /Gentleman-Programming\/engram/);
   assert.match(app.install, /checksums\.txt/);
   assert.match(app.install, /Gentleman-Programming\/gentle-shell-gpui/);
@@ -156,20 +160,24 @@ test('gentleShellCardCopy has parity across all 6 dashboard locales and gentleSh
   assert.equal(ctx.render({gentleShellServer: false, gentleShellSshTarget: 'ssh://root@phone.ts.net:2222'}), '');
   assert.equal(ctx.render(null), '');
 
-  // Ready with SSH target, keys present, and phone access enabled
+  // Ready with SSH target, keys present, phone access enabled, and host public key
+  const mockPubKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey homedroid-gentle-shell';
   const full = ctx.render({
     gentleShellServer: true,
     gentleShellSshTarget: 'ssh://root@phone.tail1234.ts.net:2222',
     gentleShellHasKeys: true,
     gentleShellPhoneAccess: true,
     gentleShellPhoneUrl: 'https://phone.tail1234.ts.net:8443',
+    gentleShellPublicKey: mockPubKey,
   });
   assert.match(full, /ssh:\/\/root@phone\.tail1234\.ts\.net:2222/);
   assert.match(full, /data-act="copy" data-text="ssh:\/\/root@phone\.tail1234\.ts\.net:2222"/);
   assert.doesNotMatch(full, /data-icon="alert"/);
   assert.match(full, /href="https:\/\/phone\.tail1234\.ts\.net:8443"/);
+  assert.match(full, /data-act="copy" data-text="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey homedroid-gentle-shell"/);
+  assert.match(full, /Copy public key/);
 
-  // Missing authorized keys warning in Spanish
+  // Missing authorized keys warning in Spanish, without host public key
   activeLocale = 'es';
   const noKeys = ctx.render({
     gentleShellServer: true,
@@ -182,6 +190,7 @@ test('gentleShellCardCopy has parity across all 6 dashboard locales and gentleSh
   assert.match(noKeys, /data-icon="alert"/);
   assert.match(noKeys, /Claves autorizadas/);
   assert.doesNotMatch(noKeys, /8443/);
+  assert.doesNotMatch(noKeys, /Copiar clave pública/);
 
   // Hooked into modCard
   assert.match(dashboard, /x\.id === 'gentle-shell' && x\.installed && x\.enabled \? gentleShellInfo\(x\) : ''/);

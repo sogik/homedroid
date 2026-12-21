@@ -124,7 +124,7 @@ object Services {
                         if (app.id == GentleShellCore.APP_ID && c.gentleShellServerEnabled) {
                             p.authorizedKeys.parentFile?.mkdirs()
                             if (!p.authorizedKeys.exists()) p.authorizedKeys.writeText("")
-                            val sshBinds = baseBinds + (p.authorizedKeys.path to GentleShellCore.AUTHORIZED_KEYS_GUEST)
+                            val sshBinds = baseBinds + tsBinds + (p.authorizedKeys.path to GentleShellCore.AUTHORIZED_KEYS_GUEST)
                             add(Triple(GentleShellCore.SSH_DAEMON, GentleShellCore.sshBridgeCommand(), sshBinds))
                             add(Triple(GentleShellCore.SERVER_DAEMON, GentleShellCore.serverCommand(c.gentleShellPhoneAccess), baseBinds + tsBinds))
                         }
