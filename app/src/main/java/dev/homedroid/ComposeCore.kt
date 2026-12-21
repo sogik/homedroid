@@ -2,6 +2,9 @@ package dev.homedroid
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /**
  * Pure Docker Compose (`compose.yaml`) parser, validator, and JSON codec for Homedroid's
@@ -443,6 +446,27 @@ object ComposeCore {
         out += cur.toString().trim()
         return out.filter { it.isNotEmpty() }
     }
+
+    /**
+     * Checks whether the unpacked OCI rootfs provides `/usr/bin/env` (including absolute
+     * symlinks like Alpine's `/usr/bin/env -> /bin/busybox` that dangle on the Android host).
+     * `FROM scratch` and distroless images lack `/usr/bin/env`, so proot launches `argv` directly.
+     */
+    fun hasGuestEnvBinary(rootfs: File): Boolean =
+        Files.exists(rootfs.toPath().resolve("usr/bin/env"), LinkOption.NOFOLLOW_LINKS)
+
+    /**
+     * Builds the host process environment for `proot`. When `/usr/bin/env` is present in the
+     * guest rootfs, guest env vars are passed via `/usr/bin/env -i` so only [procEnv] is needed;
+     * for `FROM scratch` / distroless images, guest env vars are inherited through `proot` while
+     * keeping [procEnv] (`PROOT_*`) authoritative.
+     */
+    fun resolveProcessEnv(
+        procEnv: Map<String, String>,
+        imageEnv: Map<String, String>,
+        serviceEnv: Map<String, String>,
+        useEnvBinary: Boolean,
+    ): Map<String, String> = if (useEnvBinary) procEnv else (imageEnv + serviceEnv) + procEnv
 
     private fun splitShellWords(cmd: String): List<String> {
         val out = mutableListOf<String>()

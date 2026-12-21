@@ -106,6 +106,7 @@ class ComposeStacks(private val ctx: Context, private val paths: Paths) {
                     File(imgDir, v.target.trimStart('/')).mkdirs()
                     host to v.target
                 }
+                val useEnvBinary = ComposeCore.hasGuestEnvBinary(imgDir)
                 val command = alpine.command(
                     argv = argv,
                     env = svc.env,
@@ -113,8 +114,10 @@ class ComposeStacks(private val ctx: Context, private val paths: Paths) {
                     rootfs = imgDir,
                     workdir = svc.workingDir ?: image.workdir,
                     baseEnv = image.env,
+                    useEnvBinary = useEnvBinary,
                 )
-                out += Spec(ComposeCore.daemonName(stack.id, svc.name), command, procEnv)
+                val specEnv = ComposeCore.resolveProcessEnv(procEnv, image.env, svc.env, useEnvBinary)
+                out += Spec(ComposeCore.daemonName(stack.id, svc.name), command, specEnv)
             }
         }
         return out
