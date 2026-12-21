@@ -7,10 +7,13 @@ const {createMockServer} = require('./dashboard-mock/server.cjs');
 
 const html = fs.readFileSync('app/src/main/assets/dashboard.html', 'utf8');
 
-test('dashboard exposes the Stacks nav link, view section and EN/PT-BR copy', () => {
+test('dashboard exposes the Stacks nav link, POLL route, view section and EN/PT-BR copy', () => {
   assert.match(html, /href="#stacks" data-tab="stacks"/);
+  assert.match(html, /const POLL = \{[^}]*\bstacks:\s*\d+/);
   assert.match(html, /<section data-view="stacks" class="hidden">/);
   assert.match(html, /else if \(tab === 'stacks'\) await renderStacks\(\);/);
+  assert.match(html, /renderJob\(stacksData\.job,\s*\$\('#stackJob'\)\);/);
+  assert.doesNotMatch(html, /icon\('refresh'\)/);
   assert.match(html, /const stacksCopy = \{[\s\S]*en:[\s\S]*'pt-BR':/);
 });
 
