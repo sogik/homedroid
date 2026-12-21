@@ -327,9 +327,9 @@ class Config(ctx: Context) {
         get() = prefs.getString("custom_startup_script", "")!!
         set(v) = prefs.edit().putString("custom_startup_script", v).apply()
 
-    /** Whether the optional gentle-shell-server daemon runs alongside the gentle-shell module. */
+    /** Whether the gentle-shell-server daemon and SSH bridge (:2222) run alongside the gentle-shell module. */
     var gentleShellServerEnabled: Boolean
-        get() = prefs.getBoolean("gentle_shell_server_enabled", false)
+        get() = prefs.getBoolean("gentle_shell_server_enabled", true)
         set(v) = prefs.edit().putBoolean("gentle_shell_server_enabled", v).apply()
 
     /** Whether gentle-shell-server also exposes phone web access (--web=47472 + Tailscale Serve :8443). */

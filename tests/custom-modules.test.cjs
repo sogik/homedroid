@@ -3,6 +3,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
 const {spawnSync} = require('node:child_process');
 
 const catalog = JSON.parse(fs.readFileSync('app/src/main/assets/apps.json', 'utf8'));
@@ -53,6 +54,9 @@ test('gentle-shell catalog module installs gentle-shell, engram and optional gen
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.equal(app.env.ENGRAM_PORT, '7437');
   assert.match(app.install, /npm install -g --force gentle-pi@latest @earendil-works\/pi-coding-agent@latest/);
+  assert.match(app.install, /AuthorizedKeysFile \/etc\/ssh\/authorized_keys_homedroid \/etc\/ssh\/authorized_keys_root \.ssh\/authorized_keys/);
+  assert.match(app.install, /AllowTcpForwarding yes/);
+  assert.match(app.install, /SetEnv PATH=\/root\/\.local\/bin:\/usr\/local\/sbin:\/usr\/local\/bin:\/usr\/sbin:\/usr\/bin:\/sbin:\/bin HOME=\/root SHELL=\/bin\/bash/);
   assert.match(app.install, /Gentleman-Programming\/engram/);
   assert.match(app.install, /checksums\.txt/);
   assert.match(app.install, /Gentleman-Programming\/gentle-shell-gpui/);
@@ -74,4 +78,111 @@ test('openmausbot and gentle-shell have resource estimates, glyphs and settings 
   }
   assert.match(dashboard, /data-act="gsSettings"/);
   assert.match(dashboard, /modules\/gentle-shell\/server/);
+});
+
+test('openmausbotPairCopy has parity across all 6 dashboard locales and openmausbotInfo renders all states', () => {
+  const start = dashboard.indexOf('const openmausbotPairCopy = {');
+  const end = dashboard.indexOf('function tailscaleInfo(t) {', start);
+  assert.ok(start !== -1 && end > start, 'openmausbotPairCopy/openmausbotInfo block missing');
+  const snippet = dashboard.slice(start, end);
+  let activeLocale = 'en';
+  const ctx = vm.createContext({
+    moduleConnectionLocale: () => activeLocale,
+    icon: name => `<svg data-icon="${name}"></svg>`,
+    esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    appUrl: port => `http://phone.local:${port}`,
+  });
+  vm.runInContext(`${snippet}\nthis.copy = openmausbotPairCopy; this.render = openmausbotInfo;`, ctx);
+
+  const locales = ['en', 'pt-BR', 'es', 'ar', 'ru', 'zh-TW'];
+  assert.deepEqual(Object.keys(ctx.copy).sort(), [...locales].sort());
+  const expectedKeys = Object.keys(ctx.copy.en).sort();
+  for (const loc of locales) {
+    assert.deepEqual(Object.keys(ctx.copy[loc]).sort(), expectedKeys, `locale ${loc} key mismatch`);
+    for (const k of expectedKeys) assert.ok(ctx.copy[loc][k].trim().length > 0, `empty ${loc}.${k}`);
+  }
+
+  // Active pairing code with explicit URL
+  const withCode = ctx.render({
+    pairedCount: 0,
+    needsPair: true,
+    code: 'ABCD-1234',
+    url: 'https://phone.ts.net:8799/pair#code=ABCD-1234',
+    remainingSec: 125,
+  });
+  assert.match(withCode, /class="pair-code">ABCD-1234</);
+  assert.match(withCode, /data-act="copy" data-text="ABCD-1234"/);
+  assert.match(withCode, /href="https:\/\/phone\.ts\.net:8799\/pair#code=ABCD-1234"/);
+  assert.match(withCode, /data-act="ombPair"/);
+  assert.match(withCode, /2:05/);
+
+  // Active pairing code without URL falls back to appUrl(8799)
+  const fallback = ctx.render({pairedCount: 1, needsPair: false, code: 'WXYZ-5678', remainingSec: 60});
+  assert.match(fallback, /href="http:\/\/phone\.local:8799\/pair#code=WXYZ-5678"/);
+
+  // First-time prompt without code yet
+  activeLocale = 'es';
+  const needsPair = ctx.render({pairedCount: 0, needsPair: true});
+  assert.match(needsPair, /Empareja tu primer dispositivo/);
+  assert.match(needsPair, /data-act="ombPair"/);
+
+  // Already paired and no active code renders nothing
+  assert.equal(ctx.render({pairedCount: 2, needsPair: false}), '');
+  assert.equal(ctx.render(null), '');
+});
+
+test('gentleShellCardCopy has parity across all 6 dashboard locales and gentleShellInfo renders all states', () => {
+  const start = dashboard.indexOf('const gentleShellCardCopy = {');
+  const end = dashboard.indexOf('const openmausbotPairCopy = {', start);
+  assert.ok(start !== -1 && end > start, 'gentleShellCardCopy/gentleShellInfo block missing');
+  const snippet = dashboard.slice(start, end);
+  let activeLocale = 'en';
+  const ctx = vm.createContext({
+    moduleConnectionLocale: () => activeLocale,
+    icon: name => `<svg data-icon="${name}"></svg>`,
+    esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+  });
+  vm.runInContext(`${snippet}\nthis.copy = gentleShellCardCopy; this.render = gentleShellInfo;`, ctx);
+
+  const locales = ['en', 'pt-BR', 'es', 'ar', 'ru', 'zh-TW'];
+  assert.deepEqual(Object.keys(ctx.copy).sort(), [...locales].sort());
+  const expectedKeys = Object.keys(ctx.copy.en).sort();
+  for (const loc of locales) {
+    assert.deepEqual(Object.keys(ctx.copy[loc]).sort(), expectedKeys, `locale ${loc} key mismatch`);
+    for (const k of expectedKeys) assert.ok(ctx.copy[loc][k].trim().length > 0, `empty ${loc}.${k}`);
+  }
+
+  // Disabled server renders nothing
+  assert.equal(ctx.render({gentleShellServer: false, gentleShellSshTarget: 'ssh://root@phone.ts.net:2222'}), '');
+  assert.equal(ctx.render(null), '');
+
+  // Ready with SSH target, keys present, and phone access enabled
+  const full = ctx.render({
+    gentleShellServer: true,
+    gentleShellSshTarget: 'ssh://root@phone.tail1234.ts.net:2222',
+    gentleShellHasKeys: true,
+    gentleShellPhoneAccess: true,
+    gentleShellPhoneUrl: 'https://phone.tail1234.ts.net:8443',
+  });
+  assert.match(full, /ssh:\/\/root@phone\.tail1234\.ts\.net:2222/);
+  assert.match(full, /data-act="copy" data-text="ssh:\/\/root@phone\.tail1234\.ts\.net:2222"/);
+  assert.doesNotMatch(full, /data-icon="alert"/);
+  assert.match(full, /href="https:\/\/phone\.tail1234\.ts\.net:8443"/);
+
+  // Missing authorized keys warning in Spanish
+  activeLocale = 'es';
+  const noKeys = ctx.render({
+    gentleShellServer: true,
+    gentleShellSshTarget: 'ssh://root@phone.tail1234.ts.net:2222',
+    gentleShellHasKeys: false,
+    gentleShellPhoneAccess: false,
+    gentleShellPhoneUrl: null,
+  });
+  assert.match(noKeys, /Conectar desde Gentle Desktop:/);
+  assert.match(noKeys, /data-icon="alert"/);
+  assert.match(noKeys, /Claves autorizadas/);
+  assert.doesNotMatch(noKeys, /8443/);
+
+  // Hooked into modCard
+  assert.match(dashboard, /x\.id === 'gentle-shell' && x\.installed && x\.enabled \? gentleShellInfo\(x\) : ''/);
 });

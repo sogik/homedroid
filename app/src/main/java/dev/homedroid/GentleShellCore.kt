@@ -14,10 +14,50 @@ object GentleShellCore {
     const val SERVER_PORT = 47472
     const val PHONE_ACCESS_HTTPS_PORT = 8443
     const val SSH_BRIDGE_PORT = 2222
+    const val AUTHORIZED_KEYS_GUEST = "/etc/ssh/authorized_keys_homedroid"
     const val TAILSCALE_BIN_GUEST = "/usr/local/lib/homedroid/bin"
     const val TAILSCALE_DIR_GUEST = "/run/homedroid-tailscale"
 
     data class Settings(val serverEnabled: Boolean, val phoneAccess: Boolean)
+
+    /**
+     * Generates the sshd config for the loopback Gentle Desktop SSH bridge (`:2222`).
+     * Reads Homedroid's bound authorized keys file first, then Alpine's own root key files.
+     */
+    fun sshdConfig(): String = """
+        Port $SSH_BRIDGE_PORT
+        ListenAddress 127.0.0.1
+        HostKey /etc/ssh/ssh_host_ed25519_key
+        AuthorizedKeysFile $AUTHORIZED_KEYS_GUEST /etc/ssh/authorized_keys_root .ssh/authorized_keys
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+        PermitRootLogin prohibit-password
+        StrictModes no
+        AllowTcpForwarding yes
+        UseDNS no
+        GSSAPIAuthentication no
+        SetEnv PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SHELL=/bin/bash
+        PidFile /tmp/sshd.pid
+    """.trimIndent()
+
+    /** Ready-to-paste SSH URI for Gentle Desktop, or null when Tailscale has no MagicDNS host yet. */
+    fun sshTarget(tailscaleDns: String?): String? {
+        val host = tailscaleDns?.trim()?.trimEnd('.').orEmpty()
+        return if (host.isEmpty()) null else "ssh://root@$host:$SSH_BRIDGE_PORT"
+    }
+
+    /** HTTPS URL for optional Phone access (`:8443`), or null when Tailscale has no MagicDNS host yet. */
+    fun phoneAccessUrl(tailscaleDns: String?): String? {
+        val host = tailscaleDns?.trim()?.trimEnd('.').orEmpty()
+        return if (host.isEmpty()) null else "https://$host:$PHONE_ACCESS_HTTPS_PORT"
+    }
+
+    /** Returns true when an authorized_keys file contains at least one non-empty, non-comment line. */
+    fun hasAuthorizedKeys(content: String?): Boolean =
+        content?.lineSequence()?.any {
+            val t = it.trim()
+            t.isNotEmpty() && !t.startsWith("#")
+        } == true
 
     /**
      * Command to run the optional gentle-shell-server daemon inside Alpine.
@@ -71,13 +111,17 @@ object GentleShellCore {
     /**
      * The Desktop SSH bridge (loopback :2222) as its own supervised daemon, in the foreground (-D)
      * so the Supervisor restarts it if it dies. Tailscale Serve publishes it on the tailnet.
+     * Rewrites `/etc/ssh/sshd_homedroid.conf` on every start so existing installs are upgraded automatically.
      */
     fun sshBridgeCommand(): List<String> = listOf(
         "/bin/sh",
         "-ec",
-        "mkdir -p /run/sshd /tmp\n" +
+        "mkdir -p /run/sshd /etc/ssh /tmp\n" +
             "[ -x /usr/sbin/sshd ] || { echo 'Missing sshd: reinstall the Gentle Shell module'; exit 1; }\n" +
-            "[ -f /etc/ssh/sshd_homedroid.conf ] || { echo 'Missing SSH bridge config: reinstall the Gentle Shell module'; exit 1; }\n" +
+            "[ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A >/dev/null 2>&1 || true\n" +
+            "cat > /etc/ssh/sshd_homedroid.conf <<'SSHCONF'\n" +
+            sshdConfig() + "\n" +
+            "SSHCONF\n" +
             "rm -f /tmp/sshd.pid\n" +
             "exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_homedroid.conf",
     )

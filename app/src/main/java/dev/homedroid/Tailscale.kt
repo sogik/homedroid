@@ -109,7 +109,7 @@ class Tailscale(private val p: Paths, private val c: Config) {
         }
         // Re-apply Gentle Shell Server's SSH bridge (:2222) and optional secret-path Phone access
         // route (:8443 -> 47472$P) after serve reset so editing Tailscale routes never wipes them.
-        if (c.gentleShellServerEnabled) {
+        if (File(p.root, "apps/${GentleShellCore.APP_ID}").exists() && !c.isDisabled(GentleShellCore.APP_ID) && c.gentleShellServerEnabled) {
             cli(
                 listOf(
                     "serve", "--bg",

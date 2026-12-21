@@ -216,6 +216,9 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
         a.loginPending = Boolean(a.def.authSetup);
         a.notice = null;
         a.setupNoticeDismissed = false;
+        if (a.def.id === 'openmausbot') {
+          p.openmausbot = {pairedCount: 0, code: null, expiresAt: null, url: null, autoMinted: false};
+        }
       }
       if (action === 'update') {
         a.updatedAt = Date.now();
@@ -588,6 +591,23 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
         }
       }, lines);
       return send(res, {ok: true, ids: targets.map(a => a.def.id)});
+    }
+    if (s[0] === 'modules' && s[1] === 'openmausbot' && s[2] === 'pair' && method === 'POST') {
+      const a = p.apps.find(x => x.def.id === 'openmausbot');
+      if (!a || !a.installed) fail(409, "OpenMausBot isn't installed");
+      if (!a.enabled) fail(409, 'Turn OpenMausBot on first');
+      const d = F.daemon(p, F.serviceNames(a.def)[0]);
+      if (!d || d.state !== 'running') fail(409, "OpenMausBot isn't running");
+      const code = `${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const dns = p.core.tailscale ? `${p.tailscale.hostname}.tail1234.ts.net` : '';
+      p.openmausbot = {
+        pairedCount: p.openmausbot?.pairedCount ?? 0,
+        code,
+        expiresAt: F.now() + 10 * 60_000,
+        url: dns ? `https://${dns}:8799/pair#code=${encodeURIComponent(code)}` : null,
+        autoMinted: false,
+      };
+      return send(res, F.openmausbotJson(p));
     }
     // Optional gentle-shell-server + phone access toggles under gentle-shell settings, matching Dashboard.kt.
     if (s[0] === 'modules' && s[1] === 'gentle-shell' && s[2] === 'server' && method === 'POST') {

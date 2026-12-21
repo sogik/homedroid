@@ -946,3 +946,26 @@ test('start order: modules list shows catalog and user "start after"; saving val
   assert.equal((await bad('homeassistant', {after: []})).status, 200);
   assert.deepEqual((await app('homeassistant')).startAfterUser, []);
 });
+
+test('mock supports openmausbot pairing code generation and status exposure', async t => {
+  const f = await fixture(t);
+  const find = async () => (await f.request('modules')).data.apps.find(a => a.id === 'openmausbot');
+  assert.equal((await f.request('modules/openmausbot/pair', 'POST', {})).status, 409);
+  assert.equal((await f.request('modules/openmausbot/install', 'POST')).status, 200);
+  await f.waitFor('job', data => !data.running);
+  const installed = await f.waitFor('modules', d => d.apps.find(a => a.id === 'openmausbot')?.state === 'running');
+  const before = installed.apps.find(a => a.id === 'openmausbot');
+  assert.equal(before.openmausbot.pairedCount, 0);
+  assert.equal(before.openmausbot.needsPair, true);
+  assert.equal(before.openmausbot.code, undefined);
+
+  const pair = await f.request('modules/openmausbot/pair', 'POST', {});
+  assert.equal(pair.status, 200);
+  assert.match(pair.data.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.ok(pair.data.expiresAt > Date.now());
+  assert.ok(pair.data.remainingSec > 0);
+  assert.match(pair.data.url, /\/pair#code=/);
+
+  const after = await find();
+  assert.equal(after.openmausbot.code, pair.data.code);
+});

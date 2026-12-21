@@ -4886,8 +4886,8 @@ async function gentleShellSettings() {
     <div class="dlg-body" style="display:flex;flex-direction:column;gap:14px">
       <div class="row between" style="gap:12px">
         <div>
-          <div style="font-weight:600">Gentle Shell Server</div>
-          <div class="hint">Run gentle-shell-server with remote Tailscale access (<code>--tailnet</code>, port 47471) alongside Engram.</div>
+          <div style="font-weight:600">Gentle Shell Server &amp; SSH bridge</div>
+          <div class="hint">Enabled by default alongside Engram. Runs <code>gentle-shell-server</code> and the loopback SSH bridge (port <code>2222</code>) for Gentle Desktop over Tailscale, using Homedroid's Authorized keys.</div>
         </div>
         <button type="button" class="switch" role="switch" aria-checked="${enabled}" data-gs-server></button>
       </div>
@@ -5110,6 +5110,8 @@ function modCard(x) {
     ${x.id === 'ir' && x.available === false ? `<div class="notice" lang="${locale}">${icon('alert')}<span>${esc(localized.noEmitter)}</span></div>` : ''}
     ${x.kind === 'app' && x.installed && x.update?.status === 'error' ? `<div class="notice">${icon('alert')}<span>Couldn't check for updates: ${esc(x.update.error || 'check failed')}</span></div>` : ''}
     ${x.id === 'tailscale' && x.enabled ? tailscaleInfo(x.tailscale) : ''}
+    ${x.id === 'openmausbot' && x.installed && x.enabled && x.state === 'running' ? openmausbotInfo(x.openmausbot) : ''}
+    ${x.id === 'gentle-shell' && x.installed && x.enabled ? gentleShellInfo(x) : ''}
     <div class="mod-foot">
       ${!x.installed ? `<button class="btn primary sm" data-act="install" data-id="${esc(x.id)}" ${busy ? 'disabled' : ''}>${icon('download')}Install</button>` : ''}
       ${x.id === 'camera' && x.enabled ? `<a class="btn sm" href="#camera">${icon('camera')}Open IPCam</a>` : ''}
@@ -5125,6 +5127,7 @@ function modCard(x) {
       ${x.id === 'minecraft' && x.installed && x.server && !x.server.eula ? `<button class="btn primary sm" lang="${locale}" data-act="mcEula">${icon('shield')}${esc(mcCopy.eula)}</button>` : ''}
       ${x.id === 'minecraft' && x.installed ? `<button class="btn sm" lang="${locale}" data-act="mcSettings" ${busy ? 'disabled' : ''}>${icon('settings')}${esc(mcCopy.settings)}</button>` : ''}
       ${x.id === 'gentle-shell' && x.installed ? `<button class="btn sm" data-act="gsSettings" ${busy ? 'disabled' : ''}>${icon('settings')}Settings</button>` : ''}
+      ${x.id === 'openmausbot' && x.installed && x.enabled && x.state === 'running' ? `<button class="btn sm" lang="${locale}" data-act="ombPair" ${busy ? 'disabled' : ''}>${icon('key')}${esc((openmausbotPairCopy[locale] || openmausbotPairCopy.en).pair)}</button>` : ''}
       ${x.id === 'tailscale' && x.enabled ? `<button class="btn sm" data-act="tsSettings">${icon('settings')}Settings</button>` : ''}
       ${x.id === 'tailscale' && x.tailscale?.status?.state === 'Running' ? `<button class="btn ghost sm" data-act="tsLogout">Log out</button>` : ''}
       ${GUIDES[x.id] ? `<button class="btn ghost sm" data-act="guide" data-id="${esc(x.id)}">${icon('book')}Setup guide</button>` : ''}
@@ -5399,6 +5402,158 @@ async function confirmPublicRoutes(body) {
   if (!added.length) return true;
   const locale = moduleConnectionLocale(), copy = tailscaleServeCopy[locale] || tailscaleServeCopy.en;
   return !!await ask({title: copy.confirmPublicTitle, text: copy.confirmPublicText.replace('%1', added.join(', ')), confirm: copy.confirmPublic, cancel: copy.cancel, danger: true, locale});
+}
+const gentleShellCardCopy = {
+  en: {
+    connect: 'Connect from Gentle Desktop:',
+    copy: 'Copy SSH URL',
+    copied: 'SSH URL copied',
+    noKeys: 'Add your SSH public key in Settings → Authorized keys to connect from Gentle Desktop.',
+    phoneLabel: 'Phone access:',
+    openPhone: 'Open Phone access',
+  },
+  'pt-BR': {
+    connect: 'Conectar pelo Gentle Desktop:',
+    copy: 'Copiar URL SSH',
+    copied: 'URL SSH copiada',
+    noKeys: 'Adicione sua chave pública SSH em Configurações → Chaves autorizadas para conectar pelo Gentle Desktop.',
+    phoneLabel: 'Acesso pelo celular:',
+    openPhone: 'Abrir acesso pelo celular',
+  },
+  es: {
+    connect: 'Conectar desde Gentle Desktop:',
+    copy: 'Copiar URL SSH',
+    copied: 'URL SSH copiada',
+    noKeys: 'Añade tu clave pública SSH en Ajustes → Claves autorizadas para conectar desde Gentle Desktop.',
+    phoneLabel: 'Acceso desde el móvil:',
+    openPhone: 'Abrir acceso móvil',
+  },
+  ar: {
+    connect: 'الاتصال من Gentle Desktop:',
+    copy: 'نسخ رابط SSH',
+    copied: 'تم نسخ رابط SSH',
+    noKeys: 'أضف مفتاح SSH العام في الإعدادات ← المفاتيح المصرح بها للاتصال من Gentle Desktop.',
+    phoneLabel: 'الوصول من الهاتف:',
+    openPhone: 'فتح الوصول من الهاتف',
+  },
+  ru: {
+    connect: 'Подключение из Gentle Desktop:',
+    copy: 'Копировать SSH URL',
+    copied: 'SSH URL скопирован',
+    noKeys: 'Добавьте открытый ключ SSH в Настройки → Авторизованные ключи для подключения из Gentle Desktop.',
+    phoneLabel: 'Доступ с телефона:',
+    openPhone: 'Открыть доступ с телефона',
+  },
+  'zh-TW': {
+    connect: '從 Gentle Desktop 連線：',
+    copy: '複製 SSH 位址',
+    copied: '已複製 SSH 位址',
+    noKeys: '請在「設定 → 授權金鑰」中加入 SSH 公鑰，以從 Gentle Desktop 連線。',
+    phoneLabel: '手機存取：',
+    openPhone: '開啟手機存取',
+  },
+};
+function gentleShellInfo(x) {
+  if (!x || !x.gentleShellServer) return '';
+  const locale = moduleConnectionLocale(), copy = gentleShellCardCopy[locale] || gentleShellCardCopy.en;
+  const dir = locale === 'ar' ? ' dir="rtl"' : '';
+  const parts = [];
+  if (x.gentleShellSshTarget) {
+    parts.push(
+      `<div class="notice info" lang="${locale}"${dir}>${icon('terminal')}<span>${esc(copy.connect)} <code translate="no">${esc(x.gentleShellSshTarget)}</code></span>`
+      + `<button type="button" class="btn ghost sm icon" data-act="copy" data-text="${esc(x.gentleShellSshTarget)}" data-what="${esc(copy.copied)}" title="${esc(copy.copy)}" aria-label="${esc(copy.copy)}">${icon('copy')}</button></div>`
+    );
+  }
+  if (x.gentleShellHasKeys === false) {
+    parts.push(`<div class="notice" lang="${locale}"${dir}>${icon('alert')}<span>${esc(copy.noKeys)}</span></div>`);
+  }
+  if (x.gentleShellPhoneAccess && x.gentleShellPhoneUrl) {
+    parts.push(
+      `<div class="notice info" lang="${locale}"${dir}>${icon('external')}<span>${esc(copy.phoneLabel)} <code translate="no">${esc(x.gentleShellPhoneUrl)}</code></span>`
+      + `<a class="btn sm" href="${esc(x.gentleShellPhoneUrl)}" target="_blank" rel="noopener">${esc(copy.openPhone)}</a></div>`
+    );
+  }
+  return parts.join('');
+}
+const openmausbotPairCopy = {
+  en: {
+    title: 'Pairing code for OpenMausBot:',
+    firstPrompt: 'Pair your first device to connect to OpenMausBot.',
+    pair: 'Pair',
+    newCode: 'New code',
+    open: 'Open pairing',
+    copy: 'Copy code',
+    copied: 'Pairing code copied',
+    expiresIn: 'Expires in %1',
+  },
+  'pt-BR': {
+    title: 'Código de pareamento do OpenMausBot:',
+    firstPrompt: 'Pareie seu primeiro dispositivo para conectar ao OpenMausBot.',
+    pair: 'Parear',
+    newCode: 'Novo código',
+    open: 'Abrir pareamento',
+    copy: 'Copiar código',
+    copied: 'Código de pareamento copiado',
+    expiresIn: 'Expira em %1',
+  },
+  es: {
+    title: 'Código de emparejamiento de OpenMausBot:',
+    firstPrompt: 'Empareja tu primer dispositivo para conectarte a OpenMausBot.',
+    pair: 'Emparejar',
+    newCode: 'Nuevo código',
+    open: 'Abrir emparejamiento',
+    copy: 'Copiar código',
+    copied: 'Código de emparejamiento copiado',
+    expiresIn: 'Caduca en %1',
+  },
+  ar: {
+    title: 'رمز اقتران OpenMausBot:',
+    firstPrompt: 'اقرن جهازك الأول للاتصال بـ OpenMausBot.',
+    pair: 'اقتران',
+    newCode: 'رمز جديد',
+    open: 'فتح الاقتران',
+    copy: 'نسخ الرمز',
+    copied: 'تم نسخ رمز الاقتران',
+    expiresIn: 'ينتهي خلال %1',
+  },
+  ru: {
+    title: 'Код сопряжения OpenMausBot:',
+    firstPrompt: 'Сопрягите первое устройство для подключения к OpenMausBot.',
+    pair: 'Сопрячь',
+    newCode: 'Новый код',
+    open: 'Открыть сопряжение',
+    copy: 'Копировать код',
+    copied: 'Код сопряжения скопирован',
+    expiresIn: 'Истекает через %1',
+  },
+  'zh-TW': {
+    title: 'OpenMausBot 配對碼：',
+    firstPrompt: '配對您的第一台裝置以連線至 OpenMausBot。',
+    pair: '配對',
+    newCode: '新配對碼',
+    open: '開啟配對',
+    copy: '複製配對碼',
+    copied: '已複製配對碼',
+    expiresIn: '將於 %1 後過期',
+  },
+};
+function openmausbotInfo(omb) {
+  if (!omb) return '';
+  const locale = moduleConnectionLocale(), copy = openmausbotPairCopy[locale] || openmausbotPairCopy.en;
+  const dir = locale === 'ar' ? ' dir="rtl"' : '';
+  if (omb.code) {
+    const pairUrl = omb.url || `${appUrl(8799)}/pair#code=${encodeURIComponent(omb.code)}`;
+    const left = omb.remainingSec != null ? Math.max(0, Math.floor(omb.remainingSec)) : null;
+    const ttl = left != null ? ` <span class="hint">${esc(copy.expiresIn.replace('%1', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`))}</span>` : '';
+    return `<div class="notice info" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.title)} <span class="pair-code">${esc(omb.code)}</span>${ttl}</span>`
+      + `<button type="button" class="btn ghost sm icon" data-act="copy" data-text="${esc(omb.code)}" data-what="${esc(copy.copied)}" title="${esc(copy.copy)}" aria-label="${esc(copy.copy)}">${icon('copy')}</button>`
+      + `<a class="btn primary sm" href="${esc(pairUrl)}" target="_blank" rel="noopener">${esc(copy.open)}</a>`
+      + `<button type="button" class="btn sm" data-act="ombPair">${esc(copy.newCode)}</button></div>`;
+  }
+  if (omb.needsPair) {
+    return `<div class="notice info" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.firstPrompt)}</span><button type="button" class="btn primary sm" data-act="ombPair">${esc(copy.pair)}</button></div>`;
+  }
+  return '';
 }
 function tailscaleInfo(t) {
   const st = t?.status || {}, parts = [];
@@ -7043,6 +7198,16 @@ const ACT = {
   mcEula: () => minecraftEula(),
   mcSettings: () => minecraftSettings(),
   gsSettings: () => gentleShellSettings(),
+  async ombPair(b) {
+    const targetNode = node;
+    if (b) b.disabled = true;
+    try {
+      const st = await api('modules/openmausbot/pair', {method: 'POST', body: {}, at: targetNode});
+      const mod = findMod('openmausbot');
+      if (mod) { mod.openmausbot = st; drawModuleList(); }
+    } catch (e) { toast(e.message || 'Could not create pairing code', true); }
+    finally { if (b) b.disabled = false; }
+  },
   newDeploy: () => newDeploy(),
   newStack: () => stackForm(null),
   editStack: b => stackForm(stacksData?.stacks?.find(s => s.id === b.dataset.id) || null),

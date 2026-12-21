@@ -155,8 +155,9 @@ function createPhone({id, name, model, ips, variant = 'self', online = true, and
       networkCompressionThreshold: 256, gcProfile: 'default', entityDensity: 'default',
       resourcePack: '', resourcePackSha1: '', requireResourcePack: false, resourcePackPrompt: '',
       plugins: [{name: 'EssentialsX.jar', enabled: true, sizeBytes: 2048}, {name: 'WorldEdit.jar', enabled: false, sizeBytes: 1024}]},
-    gentleShellServer: false,
+    gentleShellServer: true,
     gentleShellPhoneAccess: false,
+    openmausbot: {pairedCount: 0, code: null, expiresAt: null, url: null, autoMinted: false},
     updateChecking: false,
     alpineMigrationPending: self,
     // Per-service runtime state: {state, restarts, startingUntil}
@@ -416,6 +417,16 @@ function minecraftVersions(p) {
   return {current: m.version || null, currentVersion, javaMajor: m.javaMajor, hasWorld: !!m.hasWorld, versions: PAPER_VERSIONS};
 }
 
+function openmausbotJson(p) {
+  const omb = p.openmausbot || {pairedCount: 0, code: null, expiresAt: null, url: null};
+  const t = now();
+  const active = omb.code && omb.expiresAt && omb.expiresAt > t;
+  return {
+    pairedCount: omb.pairedCount,
+    needsPair: omb.pairedCount === 0,
+    ...(active ? {code: omb.code, expiresAt: omb.expiresAt, remainingSec: Math.floor((omb.expiresAt - t) / 1000), ...(omb.url ? {url: omb.url} : {})} : {}),
+  };
+}
 function tailscaleJson(p) {
   const t = p.tailscale;
   return {enabled: p.core.tailscale, hostname: t.hostname, loginServer: t.loginServer || '', hasAuthKey: t.hasAuthKey, exitNode: t.exitNode, routes: t.routes, tags: t.tags,
@@ -521,9 +532,15 @@ function modules(p) {
       if (a.enabled && !p.minecraft.eula) o.notice = 'The Minecraft EULA has to be accepted before the server can start. Accept it from this card, or set eula=true in the Minecraft folder under Files.';
     }
     if (a.installed && def.id === 'gentle-shell') {
+      const tsDns = p.core.tailscale && !p.tailscale.loggedOut
+        ? `${p.tailscale.hostname}.tail1234.ts.net`
+        : null;
       o.gentleShellServer = !!p.gentleShellServer;
       o.gentleShellPhoneAccess = !!p.gentleShellPhoneAccess;
       o.gentleShellServerRunning = !!(a.enabled && p.gentleShellServer);
+      o.gentleShellSshTarget = tsDns ? `ssh://root@${tsDns}:2222` : null;
+      o.gentleShellPhoneUrl = p.gentleShellPhoneAccess && tsDns ? `https://${tsDns}:8443` : null;
+      o.gentleShellHasKeys = Boolean(p.ssh && Array.isArray(p.ssh.keys) && p.ssh.keys.length > 0);
     }
     o.services = serviceNames(def);
     if (a.installed && a.enabled && def.id === 'minecraft' && !p.minecraft.eula) {
@@ -537,7 +554,11 @@ function modules(p) {
     }
     const order = ['running', 'starting', 'backoff'];
     const worst = ds.reduce((w, x) => order.indexOf(x.state) > order.indexOf(w.state) ? x : w);
-    return {...o, state: worst.state, restarts: ds.reduce((s, x) => s + x.restarts, 0)};
+    const out = {...o, state: worst.state, restarts: ds.reduce((s, x) => s + x.restarts, 0)};
+    if (a.installed && a.enabled && def.id === 'openmausbot' && out.state === 'running') {
+      out.openmausbot = openmausbotJson(p);
+    }
+    return out;
   });
   // Typical memory and CPU use, as Dashboard.kt adds it from assets/resources.json.
   const res = JSON.parse(fs.readFileSync(path.join(ASSETS, 'resources.json'), 'utf8'));
@@ -1058,7 +1079,7 @@ module.exports = {
   MACRO_ASSET_IDS, macroAssets, macroLooks,
   LOGIN_NOTICES, loginNotice, ASSETS, VERSION, CORE, AI_CATALOG, now, rand, pick, hex, clamp,
   createPhone, createCluster, startJob, installLines, jobProgress, MOCK_DOWNLOAD_BYTES, bump, halt, isStopping, walk, treeSize,
-  status, ALPINE_REFUSED, alpineMigration, services, serviceList, daemon, modules, job, diagnostics, deploys, deployJson, settings, logs, tailscaleJson,
+  status, ALPINE_REFUSED, alpineMigration, services, serviceList, daemon, modules, job, diagnostics, deploys, deployJson, settings, logs, tailscaleJson, openmausbotJson,
   minecraftServer, minecraftState, minecraftLoad, minecraftVersions, MINECRAFT_PRESETS, PAPER_VERSIONS, paperJavaForVersion,
   tailscaleServeRoutes, tailscaleRouteConflicts, saveAppRoutes, FUNNEL_PORTS,
   aiJson, aiModels, aiAlias, routinesJson, briefingOptions, nextRun, wolJson, batteryGuardJson, rootJson, ROOT_MOCK, ROOT_FEATURE_IDS, maskUrl, networkJson, cameraJson, cameraState, irJson, irParse, updateJson,

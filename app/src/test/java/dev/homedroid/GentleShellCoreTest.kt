@@ -61,11 +61,54 @@ class GentleShellCoreTest {
         assertFalse(localOnly[2].contains("--https=8443"))
     }
 
-    @Test fun sshBridgeRunsInForegroundForTheSupervisor() {
+    @Test fun sshdConfigBindsHomedroidKeysAndDesktopEnv() {
+        val cfg = GentleShellCore.sshdConfig()
+        assertTrue(cfg.contains("Port 2222"))
+        assertTrue(cfg.contains("ListenAddress 127.0.0.1"))
+        assertTrue(cfg.contains("HostKey /etc/ssh/ssh_host_ed25519_key"))
+        assertTrue(cfg.contains("AuthorizedKeysFile ${GentleShellCore.AUTHORIZED_KEYS_GUEST} /etc/ssh/authorized_keys_root .ssh/authorized_keys"))
+        assertTrue(cfg.contains("PasswordAuthentication no"))
+        assertTrue(cfg.contains("KbdInteractiveAuthentication no"))
+        assertTrue(cfg.contains("PermitRootLogin prohibit-password"))
+        assertTrue(cfg.contains("StrictModes no"))
+        assertTrue(cfg.contains("AllowTcpForwarding yes"))
+        assertTrue(cfg.contains("UseDNS no"))
+        assertTrue(cfg.contains("GSSAPIAuthentication no"))
+        assertTrue(cfg.contains("SetEnv PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SHELL=/bin/bash"))
+        assertTrue(cfg.contains("PidFile /tmp/sshd.pid"))
+    }
+
+    @Test fun sshBridgeRunsInForegroundAndSelfHealsConfig() {
         val cmd = GentleShellCore.sshBridgeCommand()
         assertEquals("/bin/sh", cmd[0])
+        assertTrue(cmd[2].contains("mkdir -p /run/sshd /etc/ssh /tmp"))
+        assertTrue(cmd[2].contains("[ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A"))
+        assertTrue(cmd[2].contains("cat > /etc/ssh/sshd_homedroid.conf <<'SSHCONF'"))
+        assertTrue(cmd[2].contains(GentleShellCore.AUTHORIZED_KEYS_GUEST))
+        assertTrue(cmd[2].contains("AllowTcpForwarding yes"))
+        assertTrue(cmd[2].contains("SetEnv PATH="))
         assertTrue(cmd[2].endsWith("exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_homedroid.conf"))
         assertFalse(cmd[2].contains("pgrep"))
+    }
+
+    @Test fun formatsSshTargetAndPhoneAccessUrl() {
+        assertEquals("ssh://root@phone.tail1234.ts.net:2222", GentleShellCore.sshTarget("phone.tail1234.ts.net"))
+        assertEquals("ssh://root@phone.tail1234.ts.net:2222", GentleShellCore.sshTarget("  phone.tail1234.ts.net.  "))
+        assertNull(GentleShellCore.sshTarget(null))
+        assertNull(GentleShellCore.sshTarget(""))
+        assertNull(GentleShellCore.sshTarget("   "))
+
+        assertEquals("https://phone.tail1234.ts.net:8443", GentleShellCore.phoneAccessUrl("phone.tail1234.ts.net"))
+        assertEquals("https://phone.tail1234.ts.net:8443", GentleShellCore.phoneAccessUrl("phone.tail1234.ts.net."))
+        assertNull(GentleShellCore.phoneAccessUrl(null))
+        assertNull(GentleShellCore.phoneAccessUrl(""))
+    }
+
+    @Test fun detectsAuthorizedKeysPresence() {
+        assertFalse(GentleShellCore.hasAuthorizedKeys(null))
+        assertFalse(GentleShellCore.hasAuthorizedKeys(""))
+        assertFalse(GentleShellCore.hasAuthorizedKeys("   \n# comment only\n\n"))
+        assertTrue(GentleShellCore.hasAuthorizedKeys("# header\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMock user@host\n"))
     }
 
     @Test fun stripGenericTailscaleRouteRemovesOnlyGentleShellServerEntry() {

@@ -290,6 +290,7 @@ class Dashboard(private val ctx: Context) {
             r.method == "POST" && seg == listOf("modules", "minecraft", "plugin", "upload") -> minecraftPluginUpload(r)
             r.method == "POST" && seg == listOf("modules", "minecraft", "plugin", "delete") -> minecraftPluginDelete(r)
             r.method == "POST" && seg == listOf("modules", GentleShellCore.APP_ID, "server") -> gentleShellServer(r)
+            r.method == "POST" && seg == listOf("modules", OpenMausBotCore.APP_ID, "pair") -> openMausBotPair()
             r.method == "POST" && seg.size == 3 && seg[0] in setOf("modules", "deploys") && seg[2] == "move" -> startMove(seg[0], seg[1], r)
             seg[0] == "deploys" && seg.size >= 3 && seg[2] in DeployApi.ACTIONS -> deployApi.handle(r, seg[1], seg[2], seg.drop(3), peer)
             r.method == "GET" && seg.size == 3 && seg[0] == "deploys" && seg[2] == "config" -> {
@@ -469,6 +470,7 @@ class Dashboard(private val ctx: Context) {
         val installedApps = apps.installed()
         val installedIds = installedApps.mapTo(HashSet(installedApps.size)) { it.id }
         val sharedByKey = installedApps.filter { it.storageShared != null }.groupBy { it.storageKey }
+        var tsDns: String? = null
         val core = jsonArray(CORE.map { m ->
             serviceJson(
                 JSONObject()
@@ -479,7 +481,13 @@ class Dashboard(private val ctx: Context) {
                     .put("kind", "core")
                     .put("installed", true)
                     .put("enabled", coreEnabled(m.id))
-                    .apply { if (m.id == "tailscale") put("tailscale", tailscaleJson()) },
+                    .apply {
+                        if (m.id == "tailscale") {
+                            val ts = tailscaleJson()
+                            tsDns = ts.optJSONObject("status")?.optString("dnsName")?.takeIf { it.isNotBlank() }
+                            put("tailscale", ts)
+                        }
+                    },
                 m.service,
                 daemonsByName,
             )
@@ -516,9 +524,22 @@ class Dashboard(private val ctx: Context) {
                     o.put("server", mcState.toJson())
                 }
                 if (a.id == GentleShellCore.APP_ID) {
+                    val hasKeys = paths.authorizedKeys.isFile &&
+                        runCatching { GentleShellCore.hasAuthorizedKeys(paths.authorizedKeys.readText()) }.getOrDefault(false)
                     o.put("gentleShellServer", cfg.gentleShellServerEnabled)
                     o.put("gentleShellPhoneAccess", cfg.gentleShellPhoneAccess)
                     o.put("gentleShellServerRunning", daemonsByName[GentleShellCore.SERVER_DAEMON]?.state == Supervisor.State.RUNNING)
+                    o.put("gentleShellSshTarget", GentleShellCore.sshTarget(tsDns) ?: JSONObject.NULL)
+                    o.put(
+                        "gentleShellPhoneUrl",
+                        if (cfg.gentleShellPhoneAccess) (GentleShellCore.phoneAccessUrl(tsDns) ?: JSONObject.NULL) else JSONObject.NULL,
+                    )
+                    o.put("gentleShellHasKeys", hasKeys)
+                }
+                if (a.id == OpenMausBotCore.APP_ID && !cfg.isDisabled(a.id) &&
+                    daemonsByName[a.serviceNames.firstOrNull()]?.state == Supervisor.State.RUNNING
+                ) {
+                    o.put("openmausbot", OpenMausBot.cachedStatus(tsDns).toJson())
                 }
                 if (!cfg.isDisabled(a.id)) {
                     AppAuth.statusFor(apps, a)?.let { o.put("loginSetup", it.toJson()) }
@@ -714,6 +735,21 @@ class Dashboard(private val ctx: Context) {
                 .put("phoneAccess", settings.phoneAccess)
         )
     }
+
+    /** Generates a new OpenMausBot pairing code on demand via its loopback API. */
+    private fun openMausBotPair(): Response {
+        val app = apps.catalog.firstOrNull { it.id == OpenMausBotCore.APP_ID && apps.isInstalled(it) }
+            ?: return Response.error(409, "OpenMausBot isn't installed")
+        if (cfg.isDisabled(app.id)) return Response.error(409, "Turn OpenMausBot on first")
+        val running = daemon(app.serviceNames.firstOrNull() ?: app.id)?.state == Supervisor.State.RUNNING
+        if (!running) return Response.error(409, "OpenMausBot isn't running")
+        val status = OpenMausBot.createPairing(tailscaleDns())
+        if (status.error != null && !status.hasActiveCode()) return Response.error(502, status.error)
+        return Response.json(status.toJson(), headers = mapOf("Cache-Control" to "no-store"))
+    }
+
+    private fun tailscaleDns(): String? =
+        if (cfg.tailscaleEnabled) tailscale.status().optString("dnsName").takeIf { it.isNotBlank() } else null
 
     private fun stacksJson(): JSONObject {
         val stacks = ComposeStacks(ctx, paths)
@@ -1043,6 +1079,7 @@ class Dashboard(private val ctx: Context) {
             "remove" -> r.json().let {
                 val library = it.optBoolean("deleteLibrary")
                 if (library && !LibraryDeleteCore.confirmed(it.optString(LibraryDeleteCore.FIELD))) return Response.error(400, LibraryDeleteCore.REFUSED)
+                if (app.id == OpenMausBotCore.APP_ID) OpenMausBot.clearCache()
                 ServerService.uninstall(ctx, app, it.optBoolean("deleteData") || library, library)
             }
             "clear" -> {
@@ -1050,12 +1087,14 @@ class Dashboard(private val ctx: Context) {
                 val body = r.json()
                 val library = body.optBoolean("deleteLibrary")
                 if (library && !LibraryDeleteCore.confirmed(body.optString(LibraryDeleteCore.FIELD))) return Response.error(400, LibraryDeleteCore.REFUSED)
+                if (app.id == OpenMausBotCore.APP_ID) OpenMausBot.clearCache()
                 ServerService.clearData(ctx, app, library)
             }
             "setup-login" -> return setupAppLogin(app, r)
             "start-after" -> return setStartAfter(app, r)
             "enable", "disable" -> {
                 cfg.setDisabled(app.id, action == "disable")
+                if (app.id == OpenMausBotCore.APP_ID && action == "disable") OpenMausBot.clearCache()
                 ServerService.reconcile(ctx)
             }
             else -> return Response.error(400, "unknown action $action")
