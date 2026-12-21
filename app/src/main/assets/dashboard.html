@@ -3660,7 +3660,7 @@ function leaveSoloIfHidden() {
   soloTab = null;
   delete document.documentElement.dataset.solo;
 }
-const POLL = {overview: 5000, modules: 5000, deploys: 6000, files: 0, ssh: 10000, camera: 3000, settings: 0, cluster: 4000, cameras: 5000, ai: 4000, wol: 5000};
+const POLL = {overview: 5000, modules: 5000, deploys: 6000, stacks: 5000, files: 0, ssh: 10000, camera: 3000, settings: 0, cluster: 4000, cameras: 5000, ai: 4000, wol: 5000};
 const pageLoaders = {};
 function registerPage(id, loader, interval = 0) { pageLoaders[id] = loader; POLL[id] = interval; }
 let tab = 'overview', authed = false, pollTimer = 0, seq = 0, busyJob = false, routed = false;
@@ -5724,8 +5724,9 @@ async function renderStacks() {
   const copy = stacksCopy[locale] || stacksCopy.en;
   if ($('#stacksTitle')) $('#stacksTitle').textContent = copy.title;
   if ($('#stacksSub')) $('#stacksSub').textContent = copy.sub;
+  if ($('#stacksNewBtn')) setHTML($('#stacksNewBtn'), icon('plus') + esc(copy.newBtn));
   stacksData = await api('stacks');
-  renderJob('#stackJob', stacksData.job);
+  renderJob(stacksData.job, $('#stackJob'));
   const list = $('#stackList');
   if (!stacksData.stacks || !stacksData.stacks.length) {
     list.innerHTML = `<div class="card"><div class="hint">${esc(copy.empty)}</div></div>`;
@@ -5754,7 +5755,7 @@ async function renderStacks() {
       <div style="margin-top:8px">${svcs}</div>
       <div class="row" style="margin-top:12px;gap:8px">
         <button class="btn sm" data-act="editStack" data-id="${esc(st.id)}" ${busy ? 'disabled' : ''}>${icon('settings')}${esc(copy.edit)}</button>
-        <button class="btn sm" data-act="pullStack" data-id="${esc(st.id)}" data-name="${esc(st.name)}" ${busy ? 'disabled' : ''}>${icon('refresh')}${esc(copy.pull)}</button>
+        <button class="btn sm" data-act="pullStack" data-id="${esc(st.id)}" data-name="${esc(st.name)}" ${busy ? 'disabled' : ''}>${icon('restart')}${esc(copy.pull)}</button>
         <button class="btn ghost sm" style="margin-left:auto" data-act="deleteStack" data-id="${esc(st.id)}" data-name="${esc(st.name)}" ${busy ? 'disabled' : ''}>${esc(copy.remove)}</button>
       </div>
     </div>`;
