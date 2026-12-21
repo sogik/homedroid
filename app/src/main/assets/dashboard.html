@@ -5873,6 +5873,15 @@ const stacksCopy = {
     sub: "Run Docker Compose files directly on Homedroid's OCI engine — no Docker daemon required.",
     newBtn: 'New stack',
     empty: 'No Compose stacks yet. Paste a compose.yaml to pull OCI images and run its services under the supervisor.',
+    introTitle: 'Your Docker Compose apps, on this phone',
+    intro: 'Paste a <span class="mono">compose.yaml</span> and Homedroid pulls each image and runs its services in the phone’s Linux system, with no Docker daemon. Each service is kept running by the supervisor, like any other module.',
+    getTitle: 'What you get',
+    get: ['Several services started together, in <span class="mono">depends_on</span> order.', 'Ports, environment variables, named volumes and bind mounts from your file.', 'Logs, on/off switch and restart for every service, from this page.', 'Pull & restart to fetch newer images when you choose.'],
+    needTitle: 'What you need',
+    need: ['A compose.yaml whose services use <span class="mono">image:</span> (no <span class="mono">build:</span>).', 'Images published for this phone’s CPU (usually arm64).', 'Enough free storage for the images and their data.'],
+    limitsTitle: 'The limits, before you deploy',
+    limitsHint: 'A phone runs containers without a real container engine. Read these first:',
+    limits: ['Services run under proot, not in isolated containers: no root privileges, Linux capabilities or kernel features.', 'Unprivileged images work best. Images that bind ports below 1024 or need root may fail to start.', 'Only image, environment, volumes, ports, working_dir, depends_on and restart are read. Other keys, such as networks, are ignored.', 'All services share the phone’s network, so two services cannot listen on the same port.', 'Nothing here is backed up by itself. Copy the stack data off the phone regularly.'],
     edit: 'Edit YAML',
     pull: 'Pull & restart',
     remove: 'Remove',
@@ -5887,6 +5896,15 @@ const stacksCopy = {
     sub: 'Execute arquivos Docker Compose direto no motor OCI do Homedroid — sem precisar do daemon do Docker.',
     newBtn: 'Nova stack',
     empty: 'Nenhuma stack Compose ainda. Cole um compose.yaml para baixar as imagens OCI e rodar os serviços no supervisor.',
+    introTitle: 'Seus apps Docker Compose, neste celular',
+    intro: 'Cole um <span class="mono">compose.yaml</span> e o Homedroid baixa cada imagem e roda os serviços no sistema Linux do celular, sem daemon do Docker. Cada serviço é mantido em execução pelo supervisor, como qualquer outro módulo.',
+    getTitle: 'O que você ganha',
+    get: ['Vários serviços iniciados juntos, na ordem de <span class="mono">depends_on</span>.', 'Portas, variáveis de ambiente, volumes nomeados e bind mounts do seu arquivo.', 'Logs, botão liga/desliga e reinício de cada serviço, nesta página.', 'Atualizar e reiniciar para baixar imagens mais novas quando você quiser.'],
+    needTitle: 'O que você precisa',
+    need: ['Um compose.yaml cujos serviços usem <span class="mono">image:</span> (sem <span class="mono">build:</span>).', 'Imagens publicadas para a CPU deste celular (geralmente arm64).', 'Espaço livre suficiente para as imagens e seus dados.'],
+    limitsTitle: 'Os limites, antes de implantar',
+    limitsHint: 'Um celular roda contêineres sem um motor de contêineres de verdade. Leia isto primeiro:',
+    limits: ['Os serviços rodam sob proot, não em contêineres isolados: sem privilégios de root, capabilities do Linux ou recursos do kernel.', 'Imagens sem privilégios funcionam melhor. Imagens que usam portas abaixo de 1024 ou precisam de root podem não iniciar.', 'Só image, environment, volumes, ports, working_dir, depends_on e restart são lidos. Outras chaves, como networks, são ignoradas.', 'Todos os serviços compartilham a rede do celular, então dois serviços não podem escutar na mesma porta.', 'Nada aqui tem backup automático. Copie os dados da stack para fora do celular regularmente.'],
     edit: 'Editar YAML',
     pull: 'Atualizar e reiniciar',
     remove: 'Remover',
@@ -5899,6 +5917,18 @@ const stacksCopy = {
 };
 const STACK_TEMPLATE = `services:\n  web:\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n      - "8080:8080"\n    volumes:\n      - app_data:/usr/share/nginx/html\n`;
 let stacksData = null;
+// Empty state mirrors the Mail install page: intro card, what you get/need, limits, then the action.
+function stacksEmptyHtml(copy) {
+  const c = {...stacksCopy.en, ...copy};
+  return `<div style="grid-column:1/-1"><div class="card pad stack">
+    <div class="row" style="align-items:flex-start;gap:14px"><div class="avatar" style="background:var(--accent-soft);color:var(--accent)">${icon('modules')}</div>
+      <div><h2 style="margin:0 0 6px">${esc(c.introTitle)}</h2><p style="margin:0;max-width:70ch">${c.intro}</p></div></div>
+    <div class="guide-cols" style="margin-top:0"><div><h4>${esc(c.getTitle)}</h4>${mailBullets(c.get)}</div>
+      <div><h4>${esc(c.needTitle)}</h4>${mailBullets(c.need)}</div></div></div>
+    <div class="card pad" style="margin-top:16px"><h3 style="margin:0 0 4px">${esc(c.limitsTitle)}</h3><p class="hint" style="margin:0 0 8px">${esc(c.limitsHint)}</p>
+      ${mailBullets(c.limits.map(esc))}</div>
+    <div class="row" style="margin-top:16px;gap:10px;flex-wrap:wrap"><button class="btn primary" data-act="newStack">${icon('plus')}${esc(c.newBtn)}</button></div></div>`;
+}
 async function renderStacks() {
   const locale = (typeof moduleConnectionLocale === 'function' ? moduleConnectionLocale() : 'en');
   const copy = stacksCopy[locale] || stacksCopy.en;
@@ -5909,7 +5939,7 @@ async function renderStacks() {
   renderJob(stacksData.job, $('#stackJob'));
   const list = $('#stackList');
   if (!stacksData.stacks || !stacksData.stacks.length) {
-    list.innerHTML = `<div class="card"><div class="hint">${esc(copy.empty)}</div></div>`;
+    list.innerHTML = stacksEmptyHtml(copy);
     return;
   }
   const busy = Boolean(stacksData.job && stacksData.job.running);

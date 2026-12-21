@@ -17,6 +17,27 @@ test('dashboard exposes the Stacks nav link, POLL route, view section and EN/PT-
   assert.match(html, /const stacksCopy = \{[\s\S]*en:[\s\S]*'pt-BR':/);
 });
 
+test('empty Stacks page uses the Mail-style intro, what you get/need, limits and New stack action in EN and PT-BR', () => {
+  const vm = require('node:vm');
+  const grab = (start, end) => { const i = html.indexOf(start); assert.ok(i >= 0, start); return html.slice(i, html.indexOf(end, i)); };
+  const src = grab('const stacksCopy = {', 'const STACK_TEMPLATE') + grab('function stacksEmptyHtml', '\nasync function renderStacks')
+    + grab('const mailBullets', '\n') + '\n';
+  const ctx = {esc: s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), icon: n => `<i:${n}>`};
+  vm.runInNewContext(src + 'this.copy = stacksCopy; this.render = stacksEmptyHtml;', ctx);
+  for (const loc of ['en', 'pt-BR']) {
+    const c = ctx.copy[loc];
+    for (const k of ['introTitle', 'intro', 'getTitle', 'needTitle', 'limitsTitle', 'limitsHint']) assert.ok(c[k], `${loc}.${k}`);
+    assert.equal(c.get.length, ctx.copy.en.get.length);
+    assert.equal(c.need.length, ctx.copy.en.need.length);
+    assert.equal(c.limits.length, ctx.copy.en.limits.length);
+    const out = ctx.render(c);
+    assert.match(out, /grid-column:1\/-1/);
+    assert.ok(out.includes(c.introTitle) && out.includes(c.getTitle) && out.includes(c.needTitle));
+    assert.equal((out.match(/<li>/g) || []).length, c.get.length + c.need.length + c.limits.length);
+    assert.match(out, new RegExp(`data-act="newStack">[^<]*<i:plus>${c.newBtn}</button>`));
+  }
+});
+
 test('mock server supports the full /api/stacks CRUD, toggle and pull lifecycle', async t => {
   const server = createMockServer({log: () => {}, delayMs: 1, jobStepMs: 1, stopMs: 10});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
