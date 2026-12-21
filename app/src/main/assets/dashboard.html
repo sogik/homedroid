@@ -375,6 +375,7 @@ dialog[open] { animation: pop .14s var(--ease); }
 .notice.wrap > span { flex: 1 1 180px; }
 .notice.wrap > .spinner { flex: none; }
 .notice.wrap .btn { margin-left: 0; }
+.notice-actions { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding-inline-start: 24px; }
 .releasenotes { max-height: 220px; }
 /* IPCam live view and capture previews */
 .live { overflow: hidden; margin-bottom: 16px; }
@@ -5569,10 +5570,10 @@ function openmausbotInfo(omb) {
     const pairUrl = omb.url || `${appUrl(8799)}/pair#code=${encodeURIComponent(omb.code)}`;
     const left = omb.remainingSec != null ? Math.max(0, Math.floor(omb.remainingSec)) : null;
     const ttl = left != null ? ` <span class="hint">${esc(copy.expiresIn.replace('%1', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`))}</span>` : '';
-    return `<div class="notice info" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.title)} <span class="pair-code">${esc(omb.code)}</span>${ttl}</span>`
-      + `<button type="button" class="btn ghost sm icon" data-act="copy" data-text="${esc(omb.code)}" data-what="${esc(copy.copied)}" title="${esc(copy.copy)}" aria-label="${esc(copy.copy)}">${icon('copy')}</button>`
+    return `<div class="notice info wrap" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.title)} <span class="pair-code">${esc(omb.code)}</span>${ttl}</span>`
+      + `<div class="notice-actions"><button type="button" class="btn ghost sm icon" data-act="copy" data-text="${esc(omb.code)}" data-what="${esc(copy.copied)}" title="${esc(copy.copy)}" aria-label="${esc(copy.copy)}">${icon('copy')}</button>`
       + `<a class="btn primary sm" href="${esc(pairUrl)}" target="_blank" rel="noopener">${esc(copy.open)}</a>`
-      + `<button type="button" class="btn sm" data-act="ombPair">${esc(copy.newCode)}</button></div>`;
+      + `<button type="button" class="btn sm" data-act="ombPair">${esc(copy.newCode)}</button></div></div>`;
   }
   if (omb.needsPair) {
     return `<div class="notice info" lang="${locale}"${dir}>${icon('key')}<span>${esc(copy.firstPrompt)}</span><button type="button" class="btn primary sm" data-act="ombPair">${esc(copy.pair)}</button></div>`;

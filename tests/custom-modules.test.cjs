@@ -119,6 +119,10 @@ test('openmausbotPairCopy has parity across all 6 dashboard locales and openmaus
   assert.match(withCode, /href="https:\/\/phone\.ts\.net:8799\/pair#code=ABCD-1234"/);
   assert.match(withCode, /data-act="ombPair"/);
   assert.match(withCode, /2:05/);
+  // Copy, Open and New code sit in their own wrapping row so they never overflow a narrow module card.
+  assert.match(withCode, /^<div class="notice info wrap"/);
+  assert.match(withCode, /<div class="notice-actions"><button[^>]*data-act="copy"[\s\S]*<a class="btn primary sm"[\s\S]*data-act="ombPair"[^>]*>[^<]*<\/button><\/div><\/div>$/);
+  assert.match(dashboard, /\.notice-actions \{[^}]*flex-basis: 100%[^}]*flex-wrap: wrap/);
 
   // Active pairing code without URL falls back to appUrl(8799)
   const fallback = ctx.render({pairedCount: 1, needsPair: false, code: 'WXYZ-5678', remainingSec: 60});
