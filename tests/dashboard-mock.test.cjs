@@ -969,3 +969,18 @@ test('mock supports openmausbot pairing code generation and status exposure', as
   const after = await find();
   assert.equal(after.openmausbot.code, pair.data.code);
 });
+
+test('installing gentle-shell auto-installs gentle-engram; removing gentle-shell leaves it', async t => {
+  const f = await fixture(t);
+  const mod = async id => (await f.request('modules')).data.apps.find(a => a.id === id);
+  assert.equal((await mod('gentle-engram')).installed, false);
+  assert.equal((await mod('gentle-shell')).installed, false);
+  assert.equal((await f.request('modules/gentle-shell/install', 'POST')).status, 200);
+  await f.waitFor('job', d => !d.running);
+  assert.equal((await mod('gentle-shell')).installed, true);
+  assert.equal((await mod('gentle-engram')).installed, true);
+  assert.equal((await f.request('modules/gentle-shell/remove', 'POST', {deleteData: true})).status, 200);
+  await f.waitFor('job', d => !d.running);
+  assert.equal((await mod('gentle-shell')).installed, false);
+  assert.equal((await mod('gentle-engram')).installed, true);
+});

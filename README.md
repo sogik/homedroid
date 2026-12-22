@@ -258,7 +258,8 @@ To use a self-hosted Headscale server instead of Tailscale's own, enter its `htt
 | opencode | AI coding agent with a web interface, reached over Tailscale HTTPS or a private domain (64-bit phones) | 4096 |
 | BrightBean Studio | Social media scheduling, approvals, inbox and media library across 10+ platforms (64-bit phones) | 8020 |
 | OpenMausBot | Autonomous AI assistant harness with a web interface reached over Homedroid's Tailscale (64-bit phones) | 8799 |
-| Gentle Shell | Gentle Shell agent harness with persistent Engram memory and optional remote server in settings (64-bit phones) | 7437, 47472 |
+| Gentle Engram | Persistent Engram memory HTTP server shared by Gentle Shell and usable standalone over Tailscale (64-bit phones) | 7437 |
+| Gentle Shell | Gentle Shell agent harness; automatically installs Gentle Engram and runs the SSH bridge and remote server (64-bit phones) | 2222, 47472 |
 | Wi-Fi repeater | Wi-Fi Direct network with HTTP, SOCKS5 and PAC proxies | 8282, 8283, 8284 |
 | Tailscale / Cloudflare Tunnel | Private / public remote access | Service-dependent |
 
@@ -323,7 +324,8 @@ each module card, and the phone app on each app.
 | opencode | 340–600 MB | medium | Mostly idle between requests; while the agent builds or indexes a project or runs commands, CPU and memory use rise. |
 | BrightBean Studio | 220–450 MB | medium | PostgreSQL, Gunicorn and the background worker stay resident; processing uploaded media and scheduled posts uses more CPU briefly. |
 | OpenMausBot | 120–260 MB | low | Node.js harness and Obscura headless browser stay resident; CPU rises briefly while running tools or live browser view. |
-| Gentle Shell | 80–220 MB | medium | Engram memory server stays light at idle; enabling Gentle Shell Server and active agent sessions raise memory and CPU use. |
+| Gentle Engram | 15–40 MB | low | Static Go memory server; stays light at idle with brief CPU spikes during memory search or writes. |
+| Gentle Shell | 65–200 MB | medium | Gentle Shell Server and SSH bridge stay light at idle; active coding agent sessions raise memory and CPU use. |
 
 Homedroid itself takes about 75 MB. As a rule of thumb, a phone with 3 GB of RAM runs the file
 server, Jellyfin, qBittorrent and a few small services comfortably. Add the whole media

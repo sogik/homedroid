@@ -81,9 +81,15 @@ class AppDef(
     val noticeFields: List<NoticeField> = emptyList(),
     /** Modules this one starts after: it waits for their [port] (see [StartOrderCore]). */
     val after: List<String> = emptyList(),
+    /** Modules automatically installed before this one if missing when installing it. */
+    val requires: List<String> = emptyList(),
 ) {
     /** Supervisor names of this app's processes. */
-    val serviceNames get() = if (services.isEmpty()) listOf(id) else services.map { "$id-${it.name}" }
+    val serviceNames get() = when {
+        services.isNotEmpty() -> services.map { "$id-${it.name}" }
+        id == GentleShellCore.APP_ID -> listOf(GentleShellCore.SSH_DAEMON, GentleShellCore.SERVER_DAEMON)
+        else -> listOf(id)
+    }
 
     /** Settings key and folder name for this app's data location. */
     val storageKey get() = storageShared ?: id
@@ -201,11 +207,41 @@ class Apps(ctx: Context, private val paths: Paths) {
                     authSetup = authSetupSpec(o.optJSONObject("authSetup")),
                     setupNotice = o.optBoolean("setupNotice", false),
                     after = o.optJSONArray("after")?.strings().orEmpty(),
+                    requires = o.optJSONArray("requires")?.strings().orEmpty(),
                     connection = o.optJSONObject("connection")?.let { connection ->
                         ModuleConnection(connection.getString("username"), connection.getString("passwordFile"))
                     },
                 )
             }
+        }
+
+        /**
+         * Returns the ordered list of apps to install when installing [target]: any uninstalled
+         * [AppDef.requires] dependencies first (depth-first post-order), followed by [target] itself.
+         * Already-installed dependencies, unknown ids, and cycles are skipped safely.
+         */
+        fun resolveInstallOrder(
+            target: AppDef,
+            catalogById: Map<String, AppDef>,
+            isInstalled: (String) -> Boolean,
+        ): List<AppDef> {
+            val out = ArrayList<AppDef>()
+            val visiting = HashSet<String>()
+            val added = HashSet<String>()
+            fun visit(app: AppDef, isTarget: Boolean) {
+                if (!visiting.add(app.id)) return
+                for (depId in app.requires) {
+                    if (isInstalled(depId)) continue
+                    val dep = catalogById[depId] ?: continue
+                    visit(dep, isTarget = false)
+                }
+                visiting.remove(app.id)
+                if ((isTarget || !isInstalled(app.id)) && added.add(app.id)) {
+                    out += app
+                }
+            }
+            visit(target, isTarget = true)
+            return out
         }
 
         private fun noticeFields(o: JSONObject?): List<NoticeField> {

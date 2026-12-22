@@ -8,6 +8,7 @@ import org.json.JSONObject
  */
 object GentleShellCore {
     const val APP_ID = "gentle-shell"
+    const val ENGRAM_APP_ID = "gentle-engram"
     const val SERVER_DAEMON = "gentle-shell-server"
     const val SSH_DAEMON = "gentle-shell-ssh"
     const val SERVER_TAILNET_PORT = 47471
@@ -194,4 +195,17 @@ object GentleShellCore {
             .filterNot { it.app == SERVER_DAEMON }
         return TailscaleServeCore.routesJson(kept.sortedBy { it.app })
     }
+
+    /**
+     * One-time upgrade migration for existing Gentle Shell installs from before Engram was split
+     * into its own standalone `gentle-engram` module: mark `gentle-engram` installed once when
+     * `gentle-shell` is already installed and `/usr/local/bin/engram` is present on disk, so
+     * existing phones keep serving Engram without data loss while still allowing later uninstall.
+     */
+    fun shouldMigrateEngram(
+        sentinelExists: Boolean,
+        gentleShellInstalled: Boolean,
+        gentleEngramInstalled: Boolean,
+        engramBinaryExists: Boolean,
+    ): Boolean = !sentinelExists && gentleShellInstalled && !gentleEngramInstalled && engramBinaryExists
 }

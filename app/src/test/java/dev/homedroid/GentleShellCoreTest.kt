@@ -152,4 +152,47 @@ class GentleShellCoreTest {
             TailscaleServeCore.parseRoutes(cleaned),
         )
     }
+
+    @Test fun migratesExistingGentleShellEngramOnceAndRespectsLaterUninstall() {
+        assertTrue(
+            GentleShellCore.shouldMigrateEngram(
+                sentinelExists = false,
+                gentleShellInstalled = true,
+                gentleEngramInstalled = false,
+                engramBinaryExists = true,
+            ),
+        )
+        assertFalse(
+            GentleShellCore.shouldMigrateEngram(
+                sentinelExists = true,
+                gentleShellInstalled = true,
+                gentleEngramInstalled = false,
+                engramBinaryExists = true,
+            ),
+        )
+        assertFalse(
+            GentleShellCore.shouldMigrateEngram(
+                sentinelExists = false,
+                gentleShellInstalled = false,
+                gentleEngramInstalled = false,
+                engramBinaryExists = true,
+            ),
+        )
+        assertFalse(
+            GentleShellCore.shouldMigrateEngram(
+                sentinelExists = false,
+                gentleShellInstalled = true,
+                gentleEngramInstalled = true,
+                engramBinaryExists = true,
+            ),
+        )
+        assertFalse(
+            GentleShellCore.shouldMigrateEngram(
+                sentinelExists = false,
+                gentleShellInstalled = true,
+                gentleEngramInstalled = false,
+                engramBinaryExists = false,
+            ),
+        )
+    }
 }
