@@ -3,6 +3,8 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const vm = require('node:vm');
 const {spawnSync} = require('node:child_process');
 
@@ -24,6 +26,7 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.deepEqual(app.update, {kind: 'npm', package: 'openmausbot'});
   assert.deepEqual(app.data, ['/root/.openmausbot']);
   assert.equal(app.env.IS_SANDBOX, '1');
+  assert.equal(app.env.OMB_BROWSER_SCREEN, '1280x720');
   assert.match(app.install, /npm install -g --force openmausbot@latest/);
   assert.match(app.run.join(' '), /serve --no-pair/);
   // Optional Obscura browser: served on loopback CDP and handed to agent-browser.
@@ -37,10 +40,69 @@ test('openmausbot catalog module is configured for Alpine/proot supervision', ()
   assert.match(app.install, /releases\/download\/v\$OBS_VER\/obscura-\$OBS_T\.tar\.gz/);
   assert.match(app.install, /sha256sum -c -/);
   assert.ok(app.install.indexOf('mv /opt/obscura.new /opt/obscura') > app.install.indexOf('sha256sum -c -'), 'Obscura is only swapped in after its checksum passes');
+  // agent-browser musl binary ships with the module: pinned release, SHA-256 checked, installed atomically.
+  assert.match(app.install, /^AB_VER=0\.45\.0$/m);
+  assert.match(app.install, /aarch64\) AB_T=linux-musl-arm64; AB_SUM=d219949cf44801cc9146fd346849970d858458eec8f49bcfe53c475f7c392fb3 ;;/);
+  assert.match(app.install, /x86_64\)  AB_T=linux-musl-x64;   AB_SUM=2f546d64dcf5faca94b8b98effa78233ffe25de1d7b78c8392ac444e6e9858b3 ;;/);
+  assert.match(app.install, /vercel-labs\/agent-browser\/releases\/download\/v\$AB_VER\/agent-browser-\$AB_T/);
+  assert.match(app.install, /AB_DIR="\/root\/\.openmausbot\/tools\/agent-browser\/\$AB_VER"/);
+  const abSumIdx = app.install.indexOf('echo "$AB_SUM  $tmp/agent-browser" | sha256sum -c -');
+  const abMvIdx = app.install.indexOf('mv "$AB_DIR/agent-browser.new" "$AB_DIR/agent-browser"');
+  assert.ok(abSumIdx !== -1 && abMvIdx > abSumIdx, 'agent-browser is only swapped in after its checksum passes');
   assert.match(app.uninstall, /rm -rf \/opt\/obscura \/usr\/local\/bin\/obscura/);
   checkShSyntax('openmausbot.install', app.install);
   checkShSyntax('openmausbot.uninstall', app.uninstall);
   checkShSyntax('openmausbot.run', app.run[2]);
+});
+
+test('openmausbot run script idempotently seeds Obscura CDP config without clobbering user settings', () => {
+  const app = catalog.find(a => a.id === 'openmausbot');
+  const m = app.run[2].match(/node -e '([\s\S]*?)' \|\| true/);
+  assert.ok(m, 'openmausbot.run must contain the idempotent node config seeder');
+  const seeder = m[1];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omb-cfg-'));
+  try {
+    const cfgPath = path.join(dir, 'config.json');
+    const runSeed = () => {
+      const res = spawnSync(process.execPath, ['-e', seeder], {
+        env: {...process.env, OMB_CONFIG: cfgPath},
+        encoding: 'utf8',
+      });
+      assert.equal(res.status, 0, res.stderr);
+    };
+
+    // 1. Missing config.json -> creates attachCdpUrl + obscura-chrome profile.
+    runSeed();
+    const fresh = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(fresh.browserEngine.attachCdpUrl, 'http://127.0.0.1:9222');
+    assert.deepEqual(fresh.browserProfiles, [
+      {id: 'obscura-chrome', name: 'Obscura Chrome', browser: 'chrome'},
+    ]);
+
+    // 2. Existing custom config -> preserves custom attachCdpUrl, other keys, and appends profile once.
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      defaultModelSelection: 'openaiCompat/qwen3.6',
+      browserEngine: {attachCdpUrl: 'http://127.0.0.1:9333', idleTimeoutMinutes: 5},
+      browserProfiles: [{id: 'work', name: 'Work', browser: 'chrome'}],
+    }, null, 2));
+    runSeed();
+    runSeed(); // second run must not duplicate obscura-chrome
+    const merged = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(merged.defaultModelSelection, 'openaiCompat/qwen3.6');
+    assert.equal(merged.browserEngine.attachCdpUrl, 'http://127.0.0.1:9333');
+    assert.equal(merged.browserEngine.idleTimeoutMinutes, 5);
+    assert.deepEqual(merged.browserProfiles, [
+      {id: 'work', name: 'Work', browser: 'chrome'},
+      {id: 'obscura-chrome', name: 'Obscura Chrome', browser: 'chrome'},
+    ]);
+
+    // 3. Malformed config.json -> left untouched, exits cleanly.
+    fs.writeFileSync(cfgPath, '{not-valid-json');
+    runSeed();
+    assert.equal(fs.readFileSync(cfgPath, 'utf8'), '{not-valid-json');
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });
 
 test('gentle-shell catalog module installs gentle-shell, engram and optional gentle-shell-server', () => {
