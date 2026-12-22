@@ -420,6 +420,7 @@ class ServerService : Service() {
     private fun refreshAlpine(paths: Paths, alpine: Alpine) {
         if (!alpine.installed) return
         alpine.refresh()
+        migrateGentleEngram(paths, alpine)
         val apps = Apps(this, paths)
         for (app in apps.installed()) for (key in app.images.keys) {
             apps.imageDir(app, key).takeIf { it.isDirectory }?.let(alpine::prepareRootfs)
@@ -474,6 +475,27 @@ class ServerService : Service() {
             Thread.currentThread().interrupt()
             throw IOException("Interrupted while updating services", e)
         }
+    }
+
+    private fun migrateGentleEngram(paths: Paths, alpine: Alpine) {
+        val sentinel = File(paths.root, "migrations/gentle-engram-split")
+        if (sentinel.exists()) return
+        val apps = Apps(this, paths)
+        val byId = apps.catalog.associateBy { it.id }
+        val gs = byId[GentleShellCore.APP_ID] ?: return
+        val ge = byId[GentleShellCore.ENGRAM_APP_ID] ?: return
+        val engramBin = File(alpine.root, "usr/local/bin/engram")
+        if (GentleShellCore.shouldMigrateEngram(
+                sentinelExists = false,
+                gentleShellInstalled = apps.isInstalled(gs),
+                gentleEngramInstalled = apps.isInstalled(ge),
+                engramBinaryExists = engramBin.isFile,
+            )
+        ) {
+            apps.markInstalled(ge, true)
+        }
+        sentinel.parentFile?.mkdirs()
+        runCatching { sentinel.writeText("1\n") }
     }
 
     private fun reconcileSupervisor(forceRestart: Set<String> = emptySet()) {
@@ -661,7 +683,15 @@ class ServerService : Service() {
                     installApp(app, apps, alpine, paths)
                 }
             } else if (install) {
-                installApp(app, apps, alpine, paths)
+                val byId = apps.catalog.associateBy { it.id }
+                val toInstall = Apps.resolveInstallOrder(app, byId) { depId -> byId[depId]?.let(apps::isInstalled) == true }
+                var err: String? = null
+                for (item in toInstall) {
+                    if (item.id != app.id) Jobs.line("── Installing required module: ${item.name}")
+                    err = installApp(item, apps, alpine, paths)
+                    if (err != null) break
+                }
+                err
             } else {
                 // Stop it before deleting its files.
                 apps.markInstalled(app, false)
@@ -678,7 +708,9 @@ class ServerService : Service() {
             e.message ?: e.toString()
         }
         Jobs.finish(error)
-        if (apps.isInstalled(app) && (install || action == ACTION_CLEAR || action == ACTION_UPDATE)) {
+        val installedTargetOrDep = apps.isInstalled(app) ||
+            (install && app.requires.any { depId -> apps.catalog.any { it.id == depId && apps.isInstalled(it) } })
+        if (installedTargetOrDep && (install || action == ACTION_CLEAR || action == ACTION_UPDATE)) {
             worker.execute { reconcileNow(forceRestart = restartServices) }
         }
         when (action) {

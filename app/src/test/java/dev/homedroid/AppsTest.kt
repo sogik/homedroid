@@ -8,7 +8,7 @@ class AppsTest {
     @Test fun parsesRealCatalogWithValidUpdateSpecs() {
         val file = listOf(File("src/main/assets/apps.json"), File("app/src/main/assets/apps.json")).first(File::isFile)
         val catalog = Apps.parse(file.readText())
-        assertEquals(27, catalog.size)
+        assertEquals(28, catalog.size)
 
         val byId = catalog.associateBy { it.id }
         assertEquals("apk", byId.getValue("jellyfin").update.kind)
@@ -298,17 +298,37 @@ class AppsTest {
         assertEquals("1", openmausbot.env["IS_SANDBOX"])
         assertTrue(openmausbot.run.joinToString(" ").contains("serve --no-pair"))
 
+        val ge = byId.getValue("gentle-engram")
+        assertEquals(7437, ge.port)
+        assertFalse(ge.openable)
+        assertEquals(listOf("arm64", "amd64"), ge.arches)
+        assertEquals("manual", ge.update.kind)
+        assertEquals(listOf("/root/.engram"), ge.data)
+        assertEquals("7437", ge.env["ENGRAM_PORT"])
+        assertEquals(listOf("gentle-engram"), ge.serviceNames)
+        assertTrue(ge.run.joinToString(" ").contains("engram"))
+        assertTrue(ge.install.contains("Gentleman-Programming/engram"))
+
         val gs = byId.getValue("gentle-shell")
-        assertEquals(7437, gs.port)
+        assertEquals(2222, gs.port)
         assertFalse(gs.openable)
         assertEquals(listOf("arm64", "amd64"), gs.arches)
         assertEquals("npm", gs.update.kind)
         assertEquals("gentle-pi", gs.update.packageName)
+        assertEquals(listOf("gentle-engram"), gs.requires)
+        assertEquals(listOf("gentle-engram"), gs.after)
+        assertEquals(listOf("/root/.gentle-shell"), gs.data)
+        assertEquals(listOf("gentle-shell-ssh", "gentle-shell-server"), gs.serviceNames)
         assertEquals("1", gs.env["IS_SANDBOX"])
-        assertTrue(gs.run.joinToString(" ").contains("engram"))
+        assertTrue(gs.run.isEmpty())
         assertTrue(gs.install.contains("gentle-pi@latest"))
-        assertTrue(gs.install.contains("Gentleman-Programming/engram"))
+        assertFalse(gs.install.contains("Gentleman-Programming/engram"))
+        assertFalse(gs.uninstall.contains("engram"))
         assertTrue(gs.install.contains("Gentleman-Programming/gentle-shell-gpui"))
+
+        val reqEdges = catalog.associate { it.id to it.requires }
+        assertTrue(reqEdges.values.flatten().all { it in ids })
+        assertNull(StartOrderCore.findCycle(reqEdges))
         assertTrue(bbServer.run!!.joinToString(" ").contains("SIGNUP_MODE=invite"))
         assertTrue(bbServer.run!!.joinToString(" ").contains("manage.py migrate --noinput"))
         assertTrue("gunicorn's heartbeat file cannot live in Android's /dev/shm",
@@ -334,5 +354,42 @@ class AppsTest {
         val apps = Apps.parse(json)
         assertEquals("oci", apps[0].update.kind)
         assertEquals("manual", apps[1].update.kind)
+    }
+
+    @Test fun resolveInstallOrderInstallsMissingRequiresFirstAndSkipsInstalled() {
+        val json = """
+            [
+              { "id": "base", "name": "Base", "description": "d", "port": 7000, "install": "true", "run": [] },
+              { "id": "mid", "name": "Mid", "description": "d", "port": 7001, "install": "true", "run": [], "requires": ["base"] },
+              { "id": "top", "name": "Top", "description": "d", "port": 7002, "install": "true", "run": [], "requires": ["mid", "missing-id"] },
+              { "id": "cyc-a", "name": "A", "description": "d", "port": 7003, "install": "true", "run": [], "requires": ["cyc-b"] },
+              { "id": "cyc-b", "name": "B", "description": "d", "port": 7004, "install": "true", "run": [], "requires": ["cyc-a"] }
+            ]
+        """.trimIndent()
+        val byId = Apps.parse(json).associateBy { it.id }
+
+        // Nothing installed: transitive deps come first, unknown ids ignored.
+        assertEquals(
+            listOf("base", "mid", "top"),
+            Apps.resolveInstallOrder(byId.getValue("top"), byId) { false }.map { it.id },
+        )
+
+        // Already-installed dependency is skipped (and its sub-tree is skipped too).
+        assertEquals(
+            listOf("top"),
+            Apps.resolveInstallOrder(byId.getValue("top"), byId) { it == "mid" }.map { it.id },
+        )
+
+        // Only base installed: mid + top remain.
+        assertEquals(
+            listOf("mid", "top"),
+            Apps.resolveInstallOrder(byId.getValue("top"), byId) { it == "base" }.map { it.id },
+        )
+
+        // Cycles terminate cleanly without infinite recursion.
+        assertEquals(
+            listOf("cyc-b", "cyc-a"),
+            Apps.resolveInstallOrder(byId.getValue("cyc-a"), byId) { false }.map { it.id },
+        )
     }
 }

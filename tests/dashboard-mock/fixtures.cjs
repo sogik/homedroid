@@ -25,7 +25,9 @@ function catalog() {
   try { return JSON.parse(fs.readFileSync(path.join(ASSETS, 'apps.json'), 'utf8')); }
   catch (e) { return []; }
 }
-const serviceNames = a => a.services?.length ? a.services.map(s => `${a.id}-${s.name}`) : [a.id];
+const serviceNames = a => a.services?.length
+  ? a.services.map(s => `${a.id}-${s.name}`)
+  : (a.id === 'gentle-shell' ? ['gentle-shell-ssh', 'gentle-shell-server'] : [a.id]);
 
 // The core modules from Dashboard.CORE, with their supervisor service names.
 const CORE = [

@@ -119,14 +119,17 @@ object Services {
                         )
                     }
                     val runs = buildList {
-                        val appBinds = if (app.id == "openmausbot") baseBinds + tsBinds else baseBinds
-                        add(Triple(app.id, app.run, appBinds))
-                        if (app.id == GentleShellCore.APP_ID && c.gentleShellServerEnabled) {
-                            p.authorizedKeys.parentFile?.mkdirs()
-                            if (!p.authorizedKeys.exists()) p.authorizedKeys.writeText("")
-                            val sshBinds = baseBinds + tsBinds + (p.authorizedKeys.path to GentleShellCore.AUTHORIZED_KEYS_GUEST)
-                            add(Triple(GentleShellCore.SSH_DAEMON, GentleShellCore.sshBridgeCommand(), sshBinds))
-                            add(Triple(GentleShellCore.SERVER_DAEMON, GentleShellCore.serverCommand(c.gentleShellPhoneAccess), baseBinds + tsBinds))
+                        if (app.id == GentleShellCore.APP_ID) {
+                            if (c.gentleShellServerEnabled) {
+                                p.authorizedKeys.parentFile?.mkdirs()
+                                if (!p.authorizedKeys.exists()) p.authorizedKeys.writeText("")
+                                val sshBinds = baseBinds + tsBinds + (p.authorizedKeys.path to GentleShellCore.AUTHORIZED_KEYS_GUEST)
+                                add(Triple(GentleShellCore.SSH_DAEMON, GentleShellCore.sshBridgeCommand(), sshBinds))
+                                add(Triple(GentleShellCore.SERVER_DAEMON, GentleShellCore.serverCommand(c.gentleShellPhoneAccess), baseBinds + tsBinds))
+                            }
+                        } else {
+                            val appBinds = if (app.id == "openmausbot") baseBinds + tsBinds else baseBinds
+                            add(Triple(app.id, app.run, appBinds))
                         }
                     }
                     for ((name, runCmd, binds) in runs) {

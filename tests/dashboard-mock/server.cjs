@@ -212,6 +212,17 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
     return job(p, `${verb} ${a.def.name}`, () => {
       if (action === 'update' && a.def.update?.kind === 'apk') p.alpineMigrationPending = false;
       a.installed = action !== 'remove'; if (action === 'install') a.enabled = true;
+      if (action === 'install' && Array.isArray(a.def.requires)) {
+        for (const depId of a.def.requires) {
+          const dep = p.apps.find(x => x.def.id === depId);
+          if (dep && !dep.installed) {
+            dep.installed = true;
+            dep.enabled = true;
+            dep.update = {status: 'current', installedVersion: 'latest', availableVersion: 'latest', error: null, checkedAt: Math.floor(Date.now() / 1000)};
+            F.serviceNames(dep.def).forEach(n => F.bump(p, n));
+          }
+        }
+      }
       if (action === 'install' || action === 'clear' || (action === 'remove' && b.deleteData)) {
         a.loginPending = Boolean(a.def.authSetup);
         a.notice = null;

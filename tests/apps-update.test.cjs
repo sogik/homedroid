@@ -151,4 +151,32 @@ test('"after" lists name other catalog apps and never form a cycle', () => {
   };
   [...graph.keys()].forEach(visit);
   assert.deepEqual(catalog.find(a => a.id === 'homeassistant').after, ['mosquitto']);
+  assert.deepEqual(catalog.find(a => a.id === 'gentle-shell').after, ['gentle-engram']);
+});
+
+test('"requires" lists name other catalog apps and never form a cycle', () => {
+  const ids = new Set(catalog.map(a => a.id));
+  const graph = new Map();
+  for (const app of catalog) {
+    if (app.requires === undefined) continue;
+    assert.ok(Array.isArray(app.requires) && app.requires.length > 0, `${app.id} "requires" must be a non-empty array`);
+    assert.equal(new Set(app.requires).size, app.requires.length, `${app.id} "requires" repeats an id`);
+    for (const dep of app.requires) {
+      assert.equal(typeof dep, 'string', `${app.id} "requires" entries must be strings`);
+      assert.ok(ids.has(dep), `${app.id} requires unknown module "${dep}"`);
+      assert.notEqual(dep, app.id, `${app.id} cannot require itself`);
+    }
+    graph.set(app.id, app.requires);
+  }
+  const done = new Set(), path = [];
+  const visit = id => {
+    assert.ok(!path.includes(id), `"requires" cycle: ${[...path, id].join(' -> ')}`);
+    if (done.has(id)) return;
+    path.push(id);
+    (graph.get(id) || []).forEach(visit);
+    path.pop();
+    done.add(id);
+  };
+  [...graph.keys()].forEach(visit);
+  assert.deepEqual(catalog.find(a => a.id === 'gentle-shell').requires, ['gentle-engram']);
 });

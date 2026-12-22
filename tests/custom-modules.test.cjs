@@ -105,14 +105,38 @@ test('openmausbot run script idempotently seeds Obscura CDP config without clobb
   }
 });
 
-test('gentle-shell catalog module installs gentle-shell, engram and optional gentle-shell-server', () => {
-  const app = catalog.find(a => a.id === 'gentle-shell');
-  assert.ok(app, 'gentle-shell missing from apps.json');
+test('gentle-engram catalog module installs standalone Engram memory server', () => {
+  const app = catalog.find(a => a.id === 'gentle-engram');
+  assert.ok(app, 'gentle-engram missing from apps.json');
   assert.equal(app.port, 7437);
   assert.equal(app.openable, false);
   assert.deepEqual(app.arches, ['arm64', 'amd64']);
+  assert.deepEqual(app.update, {kind: 'manual'});
+  assert.deepEqual(app.data, ['/root/.engram']);
+  assert.equal(app.env.ENGRAM_HOST, '127.0.0.1');
+  assert.equal(app.env.ENGRAM_PORT, '7437');
+  assert.match(app.install, /Gentleman-Programming\/engram/);
+  assert.match(app.install, /checksums\.txt/);
+  assert.match(app.install, /sha256sum -c/);
+  assert.match(app.install, /mv "\$TMP\/engram" \/usr\/local\/bin\/engram\.new/);
+  assert.match(app.run.join(' '), /engram/);
+  assert.match(app.run.join(' '), /serve/);
+  checkShSyntax('gentle-engram.install', app.install);
+  checkShSyntax('gentle-engram.uninstall', app.uninstall);
+  checkShSyntax('gentle-engram.run', app.run[2]);
+});
+
+test('gentle-shell catalog module installs gentle-shell, requires gentle-engram, and runs optional gentle-shell-server', () => {
+  const app = catalog.find(a => a.id === 'gentle-shell');
+  assert.ok(app, 'gentle-shell missing from apps.json');
+  assert.equal(app.port, 2222);
+  assert.equal(app.openable, false);
+  assert.deepEqual(app.arches, ['arm64', 'amd64']);
   assert.deepEqual(app.update, {kind: 'npm', package: 'gentle-pi'});
-  assert.deepEqual(app.data, ['/root/.gentle-shell', '/root/.engram']);
+  assert.deepEqual(app.requires, ['gentle-engram']);
+  assert.deepEqual(app.after, ['gentle-engram']);
+  assert.deepEqual(app.data, ['/root/.gentle-shell']);
+  assert.deepEqual(app.run, []);
   assert.equal(app.env.IS_SANDBOX, '1');
   assert.equal(app.env.ENGRAM_PORT, '7437');
   assert.match(app.install, /npm install -g --force gentle-pi@latest @earendil-works\/pi-coding-agent@latest/);
@@ -123,22 +147,18 @@ test('gentle-shell catalog module installs gentle-shell, engram and optional gen
   assert.match(app.install, /AllowTcpForwarding yes/);
   assert.doesNotMatch(app.install, /GSSAPIAuthentication/);
   assert.match(app.install, /SetEnv PATH=\/root\/\.local\/bin:\/usr\/local\/sbin:\/usr\/local\/bin:\/usr\/sbin:\/usr\/bin:\/sbin:\/bin HOME=\/root SHELL=\/bin\/bash GENTLE_SHELL_TAILSCALE=\/tmp\/homedroid-tailscale/);
-  assert.match(app.install, /Gentleman-Programming\/engram/);
-  assert.match(app.install, /checksums\.txt/);
+  assert.doesNotMatch(app.install, /Gentleman-Programming\/engram/);
+  assert.doesNotMatch(app.uninstall, /\/usr\/local\/bin\/engram/);
   assert.match(app.install, /Gentleman-Programming\/gentle-shell-gpui/);
   assert.match(app.install, /SHA256SUMS/);
   assert.match(app.install, /sha256sum -c/);
-  assert.match(app.install, /mv "\$TMP\/engram" \/usr\/local\/bin\/engram\.new/);
   assert.match(app.install, /mv "\$GSS_BIN" \/usr\/local\/bin\/gentle-shell-server\.new/);
-  assert.match(app.run.join(' '), /engram/);
-  assert.match(app.run.join(' '), /serve/);
   checkShSyntax('gentle-shell.install', app.install);
   checkShSyntax('gentle-shell.uninstall', app.uninstall);
-  checkShSyntax('gentle-shell.run', app.run[2]);
 });
 
-test('openmausbot and gentle-shell have resource estimates, glyphs and settings hook', () => {
-  for (const id of ['openmausbot', 'gentle-shell']) {
+test('openmausbot, gentle-engram and gentle-shell have resource estimates, glyphs and settings hook', () => {
+  for (const id of ['openmausbot', 'gentle-engram', 'gentle-shell']) {
     assert.ok(resources[id], `${id} missing from resources.json`);
     assert.match(dashboard, new RegExp(`\\['${id}',\\s*'[a-z]+'\\]`));
   }
