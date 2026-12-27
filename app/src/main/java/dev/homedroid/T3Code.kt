@@ -124,13 +124,16 @@ object T3Code {
     ): T3CodeCore.Status {
         cfg.t3CodeScreensEnabled = on
         onChanged()
-        if (!on) {
-            exec(alpine, apps, app, T3CodeCore.screensDisableCommand(), ACTION_TIMEOUT_SEC)
+        val disableError = if (!on) {
+            val res = exec(alpine, apps, app, T3CodeCore.screensDisableCommand(), ACTION_TIMEOUT_SEC)
+            if (res.exitCode != 0) res.errorMessage("Agent screens stopped, but could not remove desktop MCP registration") else null
+        } else {
+            null
         }
         return cachedStatus(alpine, apps, app, tailscaleDns).copy(
             screensOn = on,
             screensState = if (on) "starting" else null,
-            error = null,
+            error = disableError,
         )
     }
 

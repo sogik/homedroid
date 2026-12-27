@@ -20,8 +20,8 @@ object T3CodeCore {
     const val BASE_DIR = "/root/.t3"
     const val RUNTIME_DIR = "/opt/t3code"
     const val T3_BIN = "$RUNTIME_DIR/t3"
-    const val SCREENS_VERSION = "0.0.7-homedroid.1"
-    const val SCREENS_SHA256 = "4176ec1e0f48847927f39f812452e1621b06b501a4d8cf23f9a9de7c0cdc0d35"
+    const val SCREENS_VERSION = "0.0.7-homedroid.2"
+    const val SCREENS_SHA256 = "9cad77b3e6f49dff7f10819f4495e890dbc27582acbb99b7c9f9c4f4754daafd"
     const val SCREENS_URL =
         "https://github.com/sogik/t3os/releases/download/v$SCREENS_VERSION/t3os-homedroid-screens-$SCREENS_VERSION.tar.gz"
     const val SCREENS_DIR = "$RUNTIME_DIR/screens-dist"
