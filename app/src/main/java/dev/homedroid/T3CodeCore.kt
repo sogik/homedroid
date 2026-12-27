@@ -15,10 +15,16 @@ import java.util.TimeZone
 object T3CodeCore {
     const val APP_ID = "t3code"
     const val SERVICE_NAME = "t3code-server"
+    const val SCREENS_SERVICE_NAME = "t3code-screens"
     const val DEFAULT_PORT = 3773
     const val BASE_DIR = "/root/.t3"
     const val RUNTIME_DIR = "/opt/t3code"
     const val T3_BIN = "$RUNTIME_DIR/t3"
+    const val SCREENS_VERSION = "0.0.7-homedroid.1"
+    const val SCREENS_SHA256 = "4176ec1e0f48847927f39f812452e1621b06b501a4d8cf23f9a9de7c0cdc0d35"
+    const val SCREENS_URL =
+        "https://github.com/sogik/t3os/releases/download/v$SCREENS_VERSION/t3os-homedroid-screens-$SCREENS_VERSION.tar.gz"
+    const val SCREENS_DIR = "$RUNTIME_DIR/screens-dist"
 
     private val EMAIL_RE = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val ISO_UTC_RE = Regex(
@@ -76,6 +82,8 @@ object T3CodeCore {
         val pairToken: String? = null,
         val pairUrl: String? = null,
         val pairExpiresAt: Long? = null,
+        val screensOn: Boolean = false,
+        val screensState: String? = null,
         val error: String? = null,
     ) {
         fun hasActivePairing(nowMs: Long = System.currentTimeMillis()): Boolean =
@@ -101,6 +109,8 @@ object T3CodeCore {
                 .put("tailscaleOn", tailscaleOn)
                 .put("pushOn", pushOn())
                 .put("connectOn", connectOn())
+                .put("screensOn", screensOn)
+            if (!screensState.isNullOrBlank()) o.put("screensState", screensState)
             if (!relayUrl.isNullOrBlank()) o.put("relayUrl", relayUrl)
             if (!relayClientStatus.isNullOrBlank()) o.put("relayClientStatus", relayClientStatus)
             if (!linkMode.isNullOrBlank()) o.put("linkMode", linkMode)
@@ -297,6 +307,42 @@ object T3CodeCore {
     fun publishToggleCommand(enable: Boolean): List<String> =
         if (enable) listOf(T3_BIN, "connect", "publish", "--base-dir", BASE_DIR)
         else listOf(T3_BIN, "connect", "publish", "--disable", "--base-dir", BASE_DIR)
+
+    /** Downloads (checksum-verified) and starts the T3OS Agent Screens daemon inside the T3 Code rootfs. */
+    fun screensRunScript(): String =
+        """
+        SCREENS_VER=$SCREENS_VERSION
+        SCREENS_SUM=$SCREENS_SHA256
+        SCREENS_URL="$SCREENS_URL"
+        mkdir -p $RUNTIME_DIR
+        if [ "$(cat $RUNTIME_DIR/.screens-version 2>/dev/null)" != "${'$'}SCREENS_VER" ] || [ ! -x $SCREENS_DIR/homedroid/install.sh ]; then
+          TMP=$(mktemp -d $RUNTIME_DIR/.screens-staging-XXXXXX)
+          trap 'rm -rf "${'$'}TMP"' EXIT
+          echo "Downloading T3OS Agent Screens ${'$'}SCREENS_VER..."
+          curl -fsSL --retry 3 -o "${'$'}TMP/screens.tar.gz" "${'$'}SCREENS_URL"
+          printf '%s  %s\n' "${'$'}SCREENS_SUM" "${'$'}TMP/screens.tar.gz" | sha256sum -c - >/dev/null
+          mkdir -p "${'$'}TMP/unpacked"
+          tar -xzf "${'$'}TMP/screens.tar.gz" -C "${'$'}TMP/unpacked"
+          chmod +x "${'$'}TMP/unpacked/homedroid/install.sh"
+          rm -rf $SCREENS_DIR
+          mv "${'$'}TMP/unpacked" $SCREENS_DIR
+          rm -rf "${'$'}TMP"
+          trap - EXIT
+          printf '%s' "${'$'}SCREENS_VER" > $RUNTIME_DIR/.screens-version.new
+          mv $RUNTIME_DIR/.screens-version.new $RUNTIME_DIR/.screens-version
+        fi
+        $SCREENS_DIR/homedroid/install.sh enable
+        exec /usr/local/lib/t3os/homedroid-bin/t3os-homedroid-spaced
+        """.trimIndent()
+
+    fun screensRunCommand(): List<String> = listOf("/bin/sh", "-ec", screensRunScript())
+
+    /** Stops live spaces and removes the desktop MCP registration from Claude Code, Codex and Antigravity. */
+    fun screensDisableCommand(): List<String> = listOf(
+        "/bin/sh",
+        "-ec",
+        "if [ -x $SCREENS_DIR/homedroid/install.sh ]; then $SCREENS_DIR/homedroid/install.sh disable; fi",
+    )
 
     /** Extracts the last JSON object from CLI stdout (tolerates leading log lines). */
     private fun extractJsonObject(raw: String): JSONObject? {

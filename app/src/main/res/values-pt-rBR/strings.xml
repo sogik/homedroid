@@ -696,4 +696,6 @@
     <string name="t3code_link">Link de pareamento</string>
     <string name="t3code_working">Um momento…</string>
     <string name="t3code_not_running">Inicie o T3 Code primeiro</string>
+    <string name="t3code_screens">Telas de agentes (T3OS)</string>
+    <string name="t3code_screens_supporting">Tela privada + Chrome por agente (~1 GB disco, ~600–700 MB RAM, sem sandbox)</string>
 </resources>

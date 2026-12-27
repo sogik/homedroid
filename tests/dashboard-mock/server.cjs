@@ -243,7 +243,7 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
           p.openmausbot = {pairedCount: 0, code: null, expiresAt: null, url: null, autoMinted: false};
         }
         if (a.def.id === 't3code') {
-          p.t3code = {linked: false, desired: false, revoked: false, relayUrl: null, linkMode: null, publishAgentActivity: false, publishAuthUrl: null, publishAuthCode: null, requestStatus: null, requestCode: null, requestFor: null, requestExpiresAt: null, pairToken: null, pairExpiresAt: null, pairUrl: null};
+          p.t3code = {linked: false, desired: false, revoked: false, relayUrl: null, linkMode: null, publishAgentActivity: false, publishAuthUrl: null, publishAuthCode: null, requestStatus: null, requestCode: null, requestFor: null, requestExpiresAt: null, pairToken: null, pairExpiresAt: null, pairUrl: null, screensOn: false};
         }
       }
       if (action === 'update') {
@@ -683,15 +683,17 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
         const d = F.daemon(p, F.serviceNames(a.def)[0]);
         if (!d || d.state !== 'running') fail(409, "T3 Code isn't running");
       };
-      // One switch per way in, matching Dashboard.t3CodeSwitch.
-      if (['tailscale', 'push', 'connect'].includes(s[2]) && s.length === 3) {
+      // One switch per way in (plus optional Agent Screens), matching Dashboard.t3CodeSwitch.
+      if (['tailscale', 'push', 'connect', 'screens'].includes(s[2]) && s.length === 3) {
         requireRunning();
         if (typeof b.enabled !== 'boolean') fail(400, 'enabled must be true or false');
         const now = F.t3codeJson(p), t3 = p.t3code = {...(p.t3code || {})};
         const none = {linked: false, desired: false, linkMode: null, relayUrl: null, publishAgentActivity: false, publishAuthUrl: null, publishAuthCode: null,
           requestStatus: null, requestCode: null, requestFor: null, requestExpiresAt: null};
         const code = () => `${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}-${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X')}`;
-        if (s[2] === 'tailscale') {
+        if (s[2] === 'screens') {
+          t3.screensOn = b.enabled;
+        } else if (s[2] === 'tailscale') {
           if (b.enabled && !p.core.tailscale) fail(409, 'Turn on Tailscale first');
           const routes = {...(p.tailscale.appRoutes || {})};
           if (b.enabled) routes.t3code = 'tailnet'; else delete routes.t3code;

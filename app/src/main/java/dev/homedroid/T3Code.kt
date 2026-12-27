@@ -112,6 +112,28 @@ object T3Code {
         return connectFor(alpine, apps, app, email, tailscaleDns)
     }
 
+    /** Turns optional T3OS Agent Screens (Xvnc + openbox + Chrome) on or off without restarting T3 Code itself. */
+    fun setScreens(
+        alpine: Alpine,
+        apps: Apps,
+        app: AppDef,
+        cfg: Config,
+        on: Boolean,
+        tailscaleDns: String?,
+        onChanged: () -> Unit,
+    ): T3CodeCore.Status {
+        cfg.t3CodeScreensEnabled = on
+        onChanged()
+        if (!on) {
+            exec(alpine, apps, app, T3CodeCore.screensDisableCommand(), ACTION_TIMEOUT_SEC)
+        }
+        return cachedStatus(alpine, apps, app, tailscaleDns).copy(
+            screensOn = on,
+            screensState = if (on) "starting" else null,
+            error = null,
+        )
+    }
+
     /** Clears cached status and cancels any in-flight publish-only sign-in process. */
     fun clearCache() {
         synchronized(publishLock) {

@@ -358,6 +358,11 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("gentle_shell_phone_access", false)
         set(v) = prefs.edit().putBoolean("gentle_shell_phone_access", v).apply()
 
+    /** Whether T3 Code runs the optional T3OS Agent Screens daemon (Xvnc + openbox + Chrome). */
+    var t3CodeScreensEnabled: Boolean
+        get() = prefs.getBoolean("t3code_screens_enabled", false)
+        set(v) = prefs.edit().putBoolean("t3code_screens_enabled", v).apply()
+
     /** Another SSH server on the phone (Termux's, for one) may already hold 8022. */
     var sshPort: Int
         get() = prefs.getInt("ssh_port", DEFAULT_SSH_PORT).takeIf { validPort(it) } ?: DEFAULT_SSH_PORT

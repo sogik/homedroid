@@ -680,4 +680,6 @@
     <string name="t3code_link">페어링 링크</string>
     <string name="t3code_working">잠시만요…</string>
     <string name="t3code_not_running">먼저 T3 Code를 시작하세요</string>
+    <string name="t3code_screens">에이전트 화면 (T3OS)</string>
+    <string name="t3code_screens_supporting">에이전트별 전용 화면 + Chrome (~1 GB 디스크, ~600–700 MB RAM, 샌드박스 없음)</string>
 </resources>

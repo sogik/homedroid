@@ -705,4 +705,6 @@
     <string name="t3code_link">Pairing link</string>
     <string name="t3code_working">Working…</string>
     <string name="t3code_not_running">Start T3 Code first</string>
+    <string name="t3code_screens">Agent screens (T3OS)</string>
+    <string name="t3code_screens_supporting">Private screen + Chrome per agent (~1 GB disk, ~600–700 MB RAM, no sandbox)</string>
 </resources>

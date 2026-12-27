@@ -22,9 +22,20 @@ function phone(t) {
   const text = script.replaceAll('/mnt/image-root', '@I').replaceAll('/usr/local/bin', '@B').replaceAll('/usr/lib/', '@L/').replaceAll('/opt/t3code', '@O')
     .replaceAll('/srv/projects', '@P').replaceAll('/root', '@H').replace(/^exec .*$/m, 'echo STARTED "$T3CODE_HOST_ID"')
     .replaceAll('@I', at('image')).replaceAll('@B', at('local')).replaceAll('@L', at('lib')).replaceAll('@O', at('opt')).replaceAll('@P', at('projects')).replaceAll('@H', at('home'));
-  const start = (extra = '') => spawnSync('/bin/sh', ['-ec', text], {env: {PATH: `${extra ? at(extra) + ':' : ''}${at('bin')}:/usr/bin:/bin`}, encoding: 'utf8'});
+  const start = (extra = '') => spawnSync('/bin/sh', ['-ec', text], {env: {HOME: at('home'), PATH: `${extra ? at(extra) + ':' : ''}${at('bin')}:/usr/bin:/bin`}, encoding: 'utf8'});
   return {at, put, start, read: p => fs.readFileSync(at(p), 'utf8'), has: p => fs.existsSync(at(p))};
 }
+
+test('git is configured with core.createObject=rename unless the user already chose one', t => {
+  const p = phone(t);
+  const first = p.start();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(p.read('home/.gitconfig'), /createObject\s*=\s*rename/);
+  p.put('home/.gitconfig', '[core]\n\tcreateObject = link\n');
+  const second = p.start();
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(p.read('home/.gitconfig'), /createObject\s*=\s*link/);
+});
 
 test('agents and logins move out of the image once and never replace newer ones', t => {
   const p = phone(t);

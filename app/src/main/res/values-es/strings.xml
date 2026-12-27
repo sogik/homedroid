@@ -705,4 +705,6 @@
     <string name="t3code_link">Enlace de emparejamiento</string>
     <string name="t3code_working">Un momento…</string>
     <string name="t3code_not_running">Inicia T3 Code primero</string>
+    <string name="t3code_screens">Pantallas de agentes (T3OS)</string>
+    <string name="t3code_screens_supporting">Pantalla privada + Chrome por agente (~1 GB disco, ~600–700 MB RAM, sin sandbox)</string>
 </resources>

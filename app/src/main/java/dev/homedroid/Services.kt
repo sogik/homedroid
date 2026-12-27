@@ -148,6 +148,21 @@ object Services {
                     }
                 } else {
                     for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv))
+                    if (app.id == T3CodeCore.APP_ID && c.t3CodeScreensEnabled) {
+                        app.services.firstOrNull()?.let { svc ->
+                            val screens = ServiceDef(
+                                name = "screens",
+                                image = svc.image,
+                                run = T3CodeCore.screensRunCommand(),
+                                args = emptyList(),
+                                env = svc.env,
+                                binds = svc.binds,
+                                sysvipc = svc.sysvipc,
+                                workdir = svc.workdir,
+                            )
+                            add(serviceSpec(app, screens, apps, alpine, p, dir, procEnv))
+                        }
+                    }
                 }
             }
         }

@@ -227,7 +227,7 @@ class T3CodeCoreTest {
         assertFalse(redacted.contains("ZZZ"))
         assertFalse(org.json.JSONObject(redacted).getJSONObject("modules").getJSONArray("apps").getJSONObject(0).has("t3code"))
         assertFalse(ViewerAccessCore.allowed("POST", "/api/modules/t3code/connect", emptyMap()))
-        for (route in listOf("pair", "push", "tailscale")) assertFalse(route, ViewerAccessCore.allowed("POST", "/api/modules/t3code/$route", emptyMap()))
+        for (route in listOf("pair", "push", "tailscale", "screens")) assertFalse(route, ViewerAccessCore.allowed("POST", "/api/modules/t3code/$route", emptyMap()))
     }
 
     /** Controllable fake Process for testing T3Code.startPublishOnlyProcess concurrency and timeouts. */
@@ -463,5 +463,25 @@ class T3CodeCoreTest {
         assertEquals(listOf("serve", "--bg", "--yes", "--https", "3773", "3773"), TailscaleServeCore.routeCommand(route))
         assertEquals(listOf("serve", "--https=3773", "off"), TailscaleServeCore.offCommand(route))
         assertEquals(listOf("funnel", "--https=8443", "off"), TailscaleServeCore.offCommand(route.copy(mode = "funnel", listen = 8443)))
+    }
+
+    @Test
+    fun `agent screens script verifies pinned checksum before unpacking and writes version stamp last`() {
+        val script = T3CodeCore.screensRunScript()
+        assertTrue(script.contains(T3CodeCore.SCREENS_VERSION))
+        assertTrue(script.contains(T3CodeCore.SCREENS_SHA256))
+        assertTrue(script.contains(T3CodeCore.SCREENS_URL))
+        assertTrue(script.contains("sha256sum -c -"))
+        assertTrue(script.indexOf(".screens-version") > script.indexOf("sha256sum -c -"))
+        assertTrue(script.contains("exec /usr/local/lib/t3os/homedroid-bin/t3os-homedroid-spaced"))
+        assertEquals(listOf("/bin/sh", "-ec", script), T3CodeCore.screensRunCommand())
+        assertTrue(T3CodeCore.screensDisableCommand().last().contains("install.sh disable"))
+
+        val onJson = T3CodeCore.Status(screensOn = true, screensState = "running").toJson()
+        assertTrue(onJson.getBoolean("screensOn"))
+        assertEquals("running", onJson.getString("screensState"))
+        val offJson = T3CodeCore.Status().toJson()
+        assertFalse(offJson.getBoolean("screensOn"))
+        assertFalse(offJson.has("screensState"))
     }
 }

@@ -711,4 +711,6 @@
     <string name="t3code_link">Ссылка для подключения</string>
     <string name="t3code_working">Подождите…</string>
     <string name="t3code_not_running">Сначала запустите T3 Code</string>
+    <string name="t3code_screens">Экраны агентов (T3OS)</string>
+    <string name="t3code_screens_supporting">Отдельный экран + Chrome на агента (~1 ГБ диска, ~600–700 МБ ОЗУ, без sandbox)</string>
 </resources>

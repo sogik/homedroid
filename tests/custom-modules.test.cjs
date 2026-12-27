@@ -324,6 +324,7 @@ test('t3code catalog module is configured as a Debian OCI service with verified 
   for (const sum of ['445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5', '1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd',
     '46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02', '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e']) assert.ok(script.includes(sum), sum);
   assert.match(script, /export T3CODE_HOST_ID/);
+  assert.match(script, /git config --global core\.createObject rename/);
   assert.equal(svc.env.NPM_CONFIG_PREFIX, '/root/.local');
 
   assert.ok(resources.t3code, 't3code missing from resources.json');
@@ -385,6 +386,7 @@ test('the T3 Code card shows only the ways in that are turned on', () => {
   assert.match(pending, /class="pair-code">WXYZ-9876</);
   assert.doesNotMatch(pending, /data-act="t3Pair"|t3Settings/);
   assert.ok(render({connectOn: true, linked: true, linkMode: 'managed'}).includes(copy.en.linked));
+  assert.ok(render({screensOn: true}).includes(copy.en.screensActive));
   assert.match(dashboard, /x\.id === 't3code' && x\.installed && x\.enabled && x\.state === 'running' \? t3codeInfo\(x\.t3code\) : ''/);
 });
 
@@ -438,4 +440,8 @@ test('T3 Connect asks for an email, replaces push and can be left', async () => 
   r = await t3Settings({}, ['tailscale', 'push'], {fail: 'tailscale'});
   assert.deepEqual(r.posts.map(x => x[0]), ['tailscale'], 'stops at the first failure');
   assert.deepEqual(r.toasts, [['Log in to Tailscale first', true]]);
+  r = await t3Settings({}, ['screens']);
+  assert.deepEqual(r.posts, [['screens', {enabled: true}]]);
+  r = await t3Settings({screensOn: true}, ['screens']);
+  assert.deepEqual(r.posts, [['screens', {enabled: false}]]);
 });

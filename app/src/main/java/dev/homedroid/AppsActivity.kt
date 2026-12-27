@@ -775,6 +775,13 @@ class AppsActivity : MobileActivity() {
             }, design.lp(top = Space.LG))
             ask.show()
         }
+        val screens = design.switchRow(Icon.Layers, getString(R.string.t3code_screens), getString(R.string.t3code_screens_supporting), cfg.t3CodeScreensEnabled) { on ->
+            work({
+                T3Code.setScreens(alpine, apps, app, cfg, on, dns()) {
+                    ServerService.reconcile(applicationContext)
+                }
+            })
+        }
         show = { st ->
             if (st != null) last = st
             val ready = st != null
@@ -787,8 +794,10 @@ class AppsActivity : MobileActivity() {
             if (ready) { push.checked = last.pushOn(); connect.checked = last.connectOn() }
             push.setEnabled(ready && tailnet && !last.connectOn() || ready && last.pushOn())
             connect.setEnabled(ready)
+            screens.checked = cfg.t3CodeScreensEnabled
+            screens.setEnabled(ready)
         }
-        for (view in listOf(tailscale.view, pair.view, push.view, connect.view)) g.item(view)
+        for (view in listOf(tailscale.view, pair.view, push.view, connect.view, screens.view)) g.item(view)
         val running = ServerService.supervisor?.daemons.orEmpty().any { it.spec.name == T3CodeCore.SERVICE_NAME && it.state == Supervisor.State.RUNNING }
         if (running) work({ T3Code.status(alpine, apps, app, dns()) })
         else { show(null); tailscale.row.setSupporting(getString(R.string.t3code_not_running)) }

@@ -705,4 +705,6 @@
     <string name="t3code_link">Kopplungslink</string>
     <string name="t3code_working">Einen Moment…</string>
     <string name="t3code_not_running">Starte zuerst T3 Code</string>
+    <string name="t3code_screens">Agenten-Bildschirme (T3OS)</string>
+    <string name="t3code_screens_supporting">Eigener Bildschirm + Chrome pro Agent (~1 GB Speicher, ~600–700 MB RAM, ohne Sandbox)</string>
 </resources>

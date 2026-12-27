@@ -161,7 +161,7 @@ function createPhone({id, name, model, ips, variant = 'self', online = true, and
     gentleShellServer: true,
     gentleShellPhoneAccess: false,
     openmausbot: {pairedCount: 0, code: null, expiresAt: null, url: null, autoMinted: false},
-    t3code: {linked: false, desired: false, revoked: false, relayUrl: null, linkMode: null, publishAgentActivity: false, publishAuthUrl: null, publishAuthCode: null, requestStatus: null, requestCode: null, requestFor: null, requestExpiresAt: null, pairToken: null, pairExpiresAt: null, pairUrl: null},
+    t3code: {linked: false, desired: false, revoked: false, relayUrl: null, linkMode: null, publishAgentActivity: false, publishAuthUrl: null, publishAuthCode: null, requestStatus: null, requestCode: null, requestFor: null, requestExpiresAt: null, pairToken: null, pairExpiresAt: null, pairUrl: null, screensOn: false},
     updateChecking: false,
     alpineMigrationPending: self,
     // Per-service runtime state: {state, restarts, startingUntil}
@@ -446,6 +446,8 @@ function t3codeJson(p) {
     tailscaleOn,
     pushOn: !!t3.publishAuthUrl || !!t3.linked && t3.linkMode === 'publish_only' && !!t3.publishAgentActivity,
     connectOn: !!t3.linked && t3.linkMode !== 'publish_only' || ['pending', 'approved'].includes(t3.requestStatus),
+    screensOn: !!t3.screensOn,
+    ...(t3.screensOn ? {screensState: 'running'} : {}),
     ...(t3.linkMode ? {linkMode: t3.linkMode} : {}),
     ...(tsDns ? {tailscaleUrl: `https://${tsDns}:3773`} : {}),
     ...(t3.relayUrl ? {relayUrl: t3.relayUrl} : {}),

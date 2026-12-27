@@ -702,4 +702,6 @@
     <string name="t3code_link">配對連結</string>
     <string name="t3code_working">請稍候…</string>
     <string name="t3code_not_running">請先啟動 T3 Code</string>
+    <string name="t3code_screens">代理畫面 (T3OS)</string>
+    <string name="t3code_screens_supporting">每個代理獨立畫面 + Chrome（約 1 GB 磁碟、600–700 MB 記憶體，無沙盒）</string>
 </resources>

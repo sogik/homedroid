@@ -718,4 +718,6 @@
     <string name="t3code_link">رابط الإقران</string>
     <string name="t3code_working">لحظة…</string>
     <string name="t3code_not_running">شغّل T3 Code أولًا</string>
+    <string name="t3code_screens">شاشات الوكلاء (T3OS)</string>
+    <string name="t3code_screens_supporting">شاشة خاصة مع Chrome لكل وكيل (~1 GB قرص، ~600–700 MB ذاكرة، بدون sandbox)</string>
 </resources>

@@ -1062,7 +1062,11 @@ test('T3 Code: each switch turns one way in on or off, and pairing needs Tailsca
   assert.deepEqual(flags(await state()), [false, false, false], 'everything is off after installing');
   assert.equal((await state()).tailscaleUrl, undefined);
   assert.equal((await post('pair', {})).status, 409);
-  for (const name of ['tailscale', 'push', 'connect']) assert.equal((await post(name, {enabled: 'yes'})).status, 400, name);
+  for (const name of ['tailscale', 'push', 'connect', 'screens']) assert.equal((await post(name, {enabled: 'yes'})).status, 400, name);
+  assert.equal((await state()).screensOn, false);
+  assert.equal((await post('screens', {enabled: true})).data.screensOn, true);
+  assert.equal((await state()).screensState, 'running');
+  assert.equal((await post('screens', {enabled: false})).data.screensOn, false);
 
   const on = await post('tailscale', {enabled: true});
   assert.equal(on.status, 200); assert.match(on.data.tailscaleUrl, /^https:\/\/.*:3773$/);

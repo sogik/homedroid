@@ -383,6 +383,7 @@ class Dashboard(private val ctx: Context) {
             r.method == "POST" && seg == listOf("modules", T3CodeCore.APP_ID, "tailscale") -> t3CodeTailscale(r)
             r.method == "POST" && seg == listOf("modules", T3CodeCore.APP_ID, "push") -> t3CodePush(r)
             r.method == "POST" && seg == listOf("modules", T3CodeCore.APP_ID, "connect") -> t3CodeConnect(r)
+            r.method == "POST" && seg == listOf("modules", T3CodeCore.APP_ID, "screens") -> t3CodeScreens(r)
             r.method == "POST" && seg == listOf("modules", T3CodeCore.APP_ID, "pair") -> t3CodePair()
             r.method == "POST" && seg.size == 3 && seg[0] in setOf("modules", "deploys") && seg[2] == "move" -> startMove(seg[0], seg[1], r)
             seg[0] == "deploys" && seg.size >= 3 && seg[2] in DeployApi.ACTIONS -> deployApi.handle(r, seg[1], seg[2], seg.drop(3), peer)
@@ -717,7 +718,7 @@ class Dashboard(private val ctx: Context) {
                 if (a.id == T3CodeCore.APP_ID && !cfg.isDisabled(a.id) &&
                     daemonsByName[a.serviceNames.firstOrNull()]?.state == Supervisor.State.RUNNING
                 ) {
-                    o.put("t3code", t3CodeJson(T3Code.cachedStatus(alpine, apps, a, if (t3CodeTailnet()) tsDns else null)))
+                    o.put("t3code", t3CodeJson(T3Code.cachedStatus(alpine, apps, a, if (t3CodeTailnet()) tsDns else null), daemonsByName))
                 }
                 if (!cfg.isDisabled(a.id)) {
                     AppAuth.statusFor(apps, a)?.let { o.put("loginSetup", it.toJson()) }
@@ -736,7 +737,8 @@ class Dashboard(private val ctx: Context) {
             // Generated logins are masked here: this list is polled every 5 s and relayed to peers. The
             // real text comes from GET /api/modules/<id>/notice when the user asks for it.
             if (installed && !cfg.isDisabled(a.id)) apps.fileNotice(a, alpine.root, mask = true)?.let { o.put("notice", it).put("hasLoginNotice", true) }
-            o.put("services", jsonArray(a.serviceNames))
+            val svcNames = if (a.id == T3CodeCore.APP_ID && cfg.t3CodeScreensEnabled) a.serviceNames + T3CodeCore.SCREENS_SERVICE_NAME else a.serviceNames
+            o.put("services", jsonArray(svcNames))
             if (installed && a.gate != null) o.put("gate", JSONObject().put("enabled", a.id !in cfg.gateOff).put("ungated", a.id in ungated))
             appState(o, a, daemonsByName)
         })
@@ -940,7 +942,14 @@ class Dashboard(private val ctx: Context) {
     /** T3 Code's host name for links, only while its Tailscale switch is on. */
     private fun t3CodeDns(): String? = if (t3CodeTailnet()) tailscaleDns() else null
 
-    private fun t3CodeJson(status: T3CodeCore.Status) = status.copy(tailscaleOn = t3CodeTailnet()).toJson()
+    private fun t3CodeJson(status: T3CodeCore.Status, daemons: Map<String, Supervisor.Daemon>? = null): JSONObject {
+        val screensOn = cfg.t3CodeScreensEnabled
+        val screensState = if (screensOn) {
+            val d = if (daemons != null) daemons[T3CodeCore.SCREENS_SERVICE_NAME] else daemon(T3CodeCore.SCREENS_SERVICE_NAME)
+            d?.state?.name?.lowercase() ?: status.screensState ?: "starting"
+        } else null
+        return status.copy(tailscaleOn = t3CodeTailnet(), screensOn = screensOn, screensState = screensState).toJson()
+    }
 
     private fun t3CodeAnswer(status: T3CodeCore.Status): Response =
         if (status.error != null) Response.error(502, status.error)
@@ -973,6 +982,13 @@ class Dashboard(private val ctx: Context) {
         val email = if (on) T3CodeCore.normalizeEmail(body.optString("email")) else null
         if (on && email == null) Response.error(400, "Enter a valid T3 Connect email address")
         else t3CodeAnswer(T3Code.setConnect(alpine, apps, app, email, t3CodeDns()))
+    }
+
+    /** Settings → Agent screens: runs optional T3OS private screens (Xvnc + Chrome) for coding agents. */
+    private fun t3CodeScreens(r: Request) = t3CodeSwitch(r) { app, on, _ ->
+        t3CodeAnswer(T3Code.setScreens(alpine, apps, app, cfg, on, t3CodeDns()) {
+            ServerService.reconcile(ctx)
+        })
     }
 
     /** Mints a one-time pairing code; without an address on the tailnet nothing could use it. */
