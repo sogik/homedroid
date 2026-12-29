@@ -137,6 +137,7 @@ object RootChroot : RootFeature {
         val hosts = binds.map { File(it.first) }.filter { it.isDirectory }.map { f -> runCatching { f.canonicalPath }.getOrDefault(f.path) }
         val chrootBinds = visible + RootChrootCore.hostAliases(visible, hosts, aliasesFor(rootfs).first())
         prepareMountPoints(rootfs, chrootBinds, aliasesFor(rootfs))
+        trustGitRepos(rootfs)
         val su = RootCore.SU_PATHS.firstOrNull { File(it).exists() } ?: RootCore.SU_PATHS.first()
         return RootChrootCore.launchCommand(
             su, RootChrootCore.rootLauncherPath(ctx.packageName), name, rootfs.path, workdir, aliasesFor(rootfs), chrootBinds,
@@ -144,7 +145,17 @@ object RootChroot : RootFeature {
             shmDir = alpine.shmDir(rootfs).path,
             mediaDev = rootfs == alpine.root,
             envBin = RootfsCore.resolvedEnvBinary(rootfs) ?: "/usr/bin/env",
+            // Alpine's /tmp is shared with modules that stay under proot.
+            tmpFromUid = if (rootfs == alpine.root) null else Process.myUid(),
         )
+    }
+
+    /** See [RootChrootCore.gitConfigTrustingRepos]. Best effort: only Git needs it, and a file root owns stays as it is. */
+    private fun trustGitRepos(rootfs: File) {
+        runCatching {
+            val f = RootfsCore.resolve(rootfs, "/etc/gitconfig")
+            RootChrootCore.gitConfigTrustingRepos(if (f.exists()) f.readText() else "")?.let { f.writeText(it) }
+        }
     }
 
     private fun aliasesFor(rootfs: File): List<String> =

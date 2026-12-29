@@ -6,7 +6,7 @@
 # uid 0 with the root manager's SELinux context: a compromised module is a compromised phone.
 #
 #   enter:  launcher.sh --enter NAME WATCHPID ROOTFS WORKDIR ...   (re-runs `run` in a fresh namespace)
-#   run:    launcher.sh NAME WATCHPID ROOTFS WORKDIR [-d SHMDIR] [-M] [-e ENVBIN] [-a ALIAS]... [-b|-o HOST GUEST]... -- ENV... COMMAND...
+#   run:    launcher.sh NAME WATCHPID ROOTFS WORKDIR [-d SHMDIR] [-t APPUID] [-M] [-e ENVBIN] [-a ALIAS]... [-b|-o HOST GUEST]... -- ENV... COMMAND...
 #   stop:   launcher.sh --stop SIGNAL NAME...
 #   sweep:  launcher.sh --sweep SIGNAL [KEEPNAME...]     (signals every daemon not named in KEEPNAME)
 #   gone:   launcher.sh --gone [NAME...]     (exit 113, naming them, while any of these daemons has a live process)
@@ -21,7 +21,7 @@
 # That file is only removed once nothing is left in the namespace, so it also tells whether a stop worked.
 # With -d it gives the rootfs a private, size-limited /dev (only the core device nodes are recreated with
 # mknod, plus devpts) instead of the host's whole /dev, and mounts SHMDIR at /dev/shm; -M adds the device
-# nodes Android's MediaCodec needs; -e picks the `env` that runs the daemon.
+# nodes Android's MediaCodec needs; -t gives root what the app (APPUID) left in the rootfs's /tmp; -e picks the `env` that runs the daemon.
 # A background watcher ends everything in the namespace within seconds once WATCHPID (the app's `su`
 # client) is gone, so a killed app leaves no root daemons behind.
 #
@@ -294,6 +294,16 @@ need_dev() {
     fi
 }
 
+# own_tmp UID: under proot the daemon looked like root, but its files belong to the app (UID). Programs that check who
+# owns their folder in /tmp (Claude Code, tmux) refuse to start on those as real root. Only for a rootfs no proot
+# module shares. The files go back to the app with the rest of the rootfs when the module leaves the chroot.
+own_tmp() {
+    case $1 in '' | 0 | *[!0-9]*) fail "bad app uid" ;; esac
+    [ -d "$ROOT/tmp" ] && [ ! -L "$ROOT/tmp" ] || return 0
+    find "$ROOT/tmp" -xdev -mindepth 1 -user "$1" -exec chown -h 0:0 {} + ||
+        echo "homedroid-chroot: some files in /tmp still belong to the app" >&2
+}
+
 alias_one() {
     if [ -d "$ROOT$1" ] && inside "$ROOT$1"; then
         mount -o bind "$ROOT" "$ROOT$1" || echo "homedroid-chroot: could not bind the rootfs at $1" >&2
@@ -363,6 +373,7 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do
     -b) need_dev; bind_one 1 "$2" "$3"; shift 3 ;;
     -o) need_dev; bind_one 0 "$2" "$3"; shift 3 ;;
     -d) SHMDIR=$2; USE_DEV=1; shift 2 ;;
+    -t) own_tmp "$2"; shift 2 ;;
     -M) MEDIADEV=1; shift ;;
     -e) ENVBIN=$2; shift 2 ;;
     *) fail "bad option $1" ;;

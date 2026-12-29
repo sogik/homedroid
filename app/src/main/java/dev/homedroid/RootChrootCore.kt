@@ -242,6 +242,17 @@ object RootChrootCore {
     }
 
     /**
+     * The rootfs's system Git configuration ([current], empty if there is none) with every repository trusted, or null
+     * when it already says something about that. Git refuses a repository that belongs to another user; in the chroot
+     * that is every one made under proot, where the app's user only looked like root.
+     */
+    fun gitConfigTrustingRepos(current: String): String? {
+        if (Regex("(?im)^\\s*\\[\\s*safe\\s*]").containsMatchIn(current)) return null
+        val before = if (current.isEmpty() || current.endsWith("\n")) current else "$current\n"
+        return "$before[safe]\n\tdirectory = *\n"
+    }
+
+    /**
      * argv for a supervised daemon: an app-side `sh` that `exec`s the user's `su`. Its pid is the su client's, and the
      * launcher is handed it so it can notice the app is gone ([WRAP] puts `$$` between [prefix] and [suffix]; it is a run-time
      * value, so the Spec stays the same on every build and only changes when a path or an argument does).
@@ -258,6 +269,7 @@ object RootChrootCore {
         shmDir: String = "",
         mediaDev: Boolean = false,
         envBin: String = "/usr/bin/env",
+        tmpFromUid: Int? = null,
     ): List<String> {
         val q = RootCore::quote
         // --enter enters the app's mount namespace first (so a USB disk mounted there is visible) and always
@@ -266,6 +278,7 @@ object RootChrootCore {
         val suffix = buildList {
             add(q(rootfs)); add(q(workdir))
             if (shmDir.isNotEmpty()) { add("-d"); add(q(shmDir)) }
+            if (tmpFromUid != null) { add("-t"); add("$tmpFromUid") }
             add("-e"); add(q(envBin))
             if (mediaDev) add("-M")
             for (a in aliases) { add("-a"); add(q(a)) }
