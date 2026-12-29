@@ -349,7 +349,7 @@ object RootChroot : RootFeature {
         // Nothing is left in the chroot: the whole device can be handed back in one go.
         val all = if ((held - done.toSet()).isEmpty()) whileNothingEnters {
             if (!RootChrootCore.isGlobalHandback(done, chrootDaemonNames(), starting)) null
-            else sh.run(RootChrootCore.chownCommand(uid, chownDirs(paths)), HANDBACK_MS)
+            else sh.run(RootChrootCore.chownCommand(uid, chownDirs(paths), imagesDir(paths)), HANDBACK_MS)
         } else null
         val fix = all ?: run {
             // Other modules keep running in the chroot: only the folders of those that just left it are touched. A
@@ -362,6 +362,7 @@ object RootChroot : RootFeature {
                 RootChrootCore.chownCommand(
                     uid,
                     RootChrootCore.maintenanceDirs(paths.root.path, leaving.map { it.id }, imageNames, includeAlpine, extraDirs),
+                    imagesDir(paths),
                 ),
                 HANDBACK_MS,
             )
@@ -537,7 +538,7 @@ object RootChroot : RootFeature {
             val ended = stopAll(app, shell, emptyList())
             if (!ended.ok) return ended
             val waiting = held
-            val fix = shell.run(RootChrootCore.chownCommand(Process.myUid(), chownDirs(Paths(app))), HANDBACK_MS)
+            val fix = shell.run(RootChrootCore.chownCommand(Process.myUid(), chownDirs(Paths(app)), imagesDir(Paths(app))), HANDBACK_MS)
             release(waiting)
             if (fix.ok && chrootDaemonNames().isEmpty()) owed(app).delete()
             fix
@@ -617,6 +618,8 @@ object RootChroot : RootFeature {
     private fun chrootDaemonNames(): List<String> =
         ServerService.supervisor?.daemons.orEmpty().filter { RootChrootCore.isChroot(it.spec.command) }.map { it.spec.name }
 
+    private fun imagesDir(paths: Paths) = File(paths.root, "images").path
+
     /** Where chroot daemons write as root: the rootfs, the modules' data and image folders, and the shm folders. */
     private fun chownDirs(paths: Paths) =
         listOf("alpine", "appdata", "images", ShmCore.DIR_NAME).map { File(paths.root, it).path }
@@ -652,6 +655,7 @@ object RootChroot : RootFeature {
             RootChrootCore.chownCommand(
                 Process.myUid(),
                 RootChrootCore.maintenanceDirs(Paths(app).root.path, appIds, imageNames, includeAlpine, extraDirs),
+                imagesDir(Paths(app)),
                 exclude,
             ),
             HANDBACK_MS,

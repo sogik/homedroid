@@ -258,7 +258,7 @@ class RootChrootCoreTest {
     }
 
     @Test fun chownOnlyTouchesWhatIsNotTheAppsAndStaysOnOneFilesystem() {
-        val cmd = RootChrootCore.chownCommand(10293, listOf("/f/alpine", "/f/appdata"))
+        val cmd = RootChrootCore.chownCommand(10293, listOf("/f/alpine", "/f/appdata"), "/f/images")
         assertTrue("the first existing folder's context is used", cmd.contains("for d in '/f/alpine' '/f/appdata'; do [ -e \"\$d\" ]"))
         assertTrue(cmd.contains("ls -Zd \"\$d\" | cut -d' ' -f1"))
         assertTrue("both uid and gid are checked", cmd.contains("find \"\$d\" -xdev \\( ! -user 10293 -o ! -group 10293 \\) -exec sh -c"))
@@ -268,7 +268,7 @@ class RootChrootCoreTest {
         assertTrue("a missing folder is skipped", cmd.contains("[ ! -e \"\$d\" ] && continue"))
         assertTrue("a failed chown is never masked", cmd.contains("|| fail=1"))
         assertTrue(cmd.trimEnd().endsWith("exit \$fail"))
-        assertEquals("true", RootChrootCore.chownCommand(1, emptyList()))
+        assertEquals("true", RootChrootCore.chownCommand(1, emptyList(), "/f/images"))
     }
 
     @Test fun maintenanceFoldersCoverWhatARootDaemonMayHaveWritten() {
@@ -330,7 +330,7 @@ class RootChrootCoreTest {
         stub("ls", "echo 'u:object_r:app_data_file:s0 x'")
         stub("chcon", "exit 0")
         stub("chown", "shift 2; for f in \"\$@\"; do echo \"\$f\" >> '${log.path}'; done; exit $rc")
-        val p = ProcessBuilder("/bin/sh", "-c", RootChrootCore.chownCommand(54321, listOf(data.path), exclude))
+        val p = ProcessBuilder("/bin/sh", "-c", RootChrootCore.chownCommand(54321, listOf(data.path), "${box.path}/images", exclude))
             .apply { environment()["PATH"] = "${bin.path}:/usr/bin:/bin" }.redirectErrorStream(true).start()
         p.inputStream.readBytes()
         return p.waitFor() to (if (log.exists()) log.readLines().map { it.removePrefix(data.path) } else emptyList())
@@ -364,6 +364,11 @@ class RootChrootCoreTest {
         java.nio.file.Files.createSymbolicLink(File(linked, RootChrootCore.TMP_DIR).toPath(), secret.parentFile!!.toPath())
         assertEquals(0, runChown(box, images, 0).first)
         assertTrue("nor is a link in its place", secret.exists())
+        // A folder of that name in a module's data is the user's.
+        val data = File(box, "appdata/x").apply { mkdirs() }
+        val named = File(data, "${RootChrootCore.TMP_DIR}/mine").apply { parentFile!!.mkdirs(); writeText("x") }
+        for (dir in listOf(data, data.parentFile!!)) assertEquals(0, runChown(box, dir, 0).first)
+        assertTrue(named.exists())
     }
 
     @Test fun recoveryLeavesTheDataOfRunningDaemonsAlone() {

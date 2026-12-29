@@ -368,23 +368,27 @@ object RootChrootCore {
      * Needed because proot, running as the app, can't write files owned by root, and nor can the app delete them.
      * Folders in [exclude] are left alone: data of a daemon still running in the chroot, which may have given its files
      * to a user of its own (mosquitto, MariaDB) and would lose access to them.
-     * The chroot's own /tmp of an image ([TMP_DIR], in one of [dirs] or right below it) is emptied instead: what root
-     * made there would be refused as someone else's at the next start in the chroot.
+     * The chroot's own /tmp ([TMP_DIR]) of the images in [dirs] is emptied instead: what root made there would be
+     * refused as someone else's at the next start in the chroot. Only below [imagesDir], the folder of all images.
      */
-    fun chownCommand(uid: Int, dirs: Collection<String>, exclude: Collection<String> = emptyList()): String {
+    fun chownCommand(uid: Int, dirs: Collection<String>, imagesDir: String, exclude: Collection<String> = emptyList()): String {
         if (dirs.isEmpty()) return "true"
+        val tmps = dirs.mapNotNull { d ->
+            if (d == imagesDir) "${RootCore.quote(d)}/*/$TMP_DIR"
+            else if (d.substringBeforeLast('/') == imagesDir) RootCore.quote("$d/$TMP_DIR") else null
+        }
+        val clean = if (tmps.isEmpty()) "" else "for t in ${tmps.joinToString(" ")}; do\n" +
+            "  [ -d \"\$t\" ] && [ ! -L \"\$t\" ] || continue\n" +
+            "  find \"\$t\" -xdev -mindepth 1 -maxdepth 1 -exec rm -rf {} + || fail=1\n" +
+            "done\n"
         val roots = dirs.joinToString(" ") { RootCore.quote(it) }
         val prune = if (exclude.isEmpty()) "" else
             exclude.joinToString(" -o ", "\\( ", " \\) -prune -o ") { "-path ${RootCore.quote(globEscape(it))}" }
         // The context of the first folder that exists is what the app's own files have (including its categories).
         return "ctx=\$(for d in $roots; do [ -e \"\$d\" ] && { ls -Zd \"\$d\" | cut -d' ' -f1; break; }; done)\n" +
-            "fail=0\n" +
+            "fail=0\n" + clean +
             "for d in $roots; do\n" +
             "  [ ! -e \"\$d\" ] && continue\n" +
-            "  for t in \"\$d/$TMP_DIR\" \"\$d\"/*/$TMP_DIR; do\n" +
-            "    [ -d \"\$t\" ] && [ ! -L \"\$t\" ] || continue\n" +
-            "    find \"\$t\" -xdev -mindepth 1 -maxdepth 1 -exec rm -rf {} + || fail=1\n" +
-            "  done\n" +
             "  find \"\$d\" -xdev $prune\\( ! -user $uid -o ! -group $uid \\) -exec sh -c 'rc=0; c=\"\$1\"; shift; " +
             "chown -h $uid:$uid \"\$@\" || rc=1; [ -n \"\$c\" ] && [ \"\$c\" != \"?\" ] && { chcon -h \"\$c\" \"\$@\" || rc=1; }; exit \$rc' _ \"\$ctx\" {} + || fail=1\n" +
             "done\n" +
