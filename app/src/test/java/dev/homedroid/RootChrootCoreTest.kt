@@ -37,15 +37,27 @@ class RootChrootCoreTest {
         assertFalse(RootChrootCore.policy(RootChrootCore.settings(JSONObject("""{"selected":[]}"""), enabled)).allows("t3code", t3))
     }
 
-    @Test fun filesOfAnEarlierRunGoBackBeforeTheChrootIsUsed() {
-        fun back(owed: Boolean = true, running: Boolean = false, first: Boolean = true, was: Boolean = false) =
-            RootChrootCore.returnsOwedFiles(owed, running, first, was)
-        assertTrue("an app update empties the selection: nobody else returns them", back())
-        assertTrue("the app died between saving a selection and moving the module", back(was = true))
-        assertTrue("switched on again after a failed switch-off", back(first = false))
-        assertFalse("later applies are routine", back(first = false, was = true))
-        assertFalse("a chroot daemon is using its files", back(running = true))
-        assertFalse(back(owed = false))
+    @Test fun owedFilesAreNotedPerDaemon() {
+        val names = setOf("t3code-server", "mosquitto")
+        assertEquals("mosquitto\nt3code-server\n", RootChrootCore.formatOwed(names))
+        assertEquals(names, RootChrootCore.parseOwed(RootChrootCore.formatOwed(names)))
+        assertNull("an older version only noted that there were some", RootChrootCore.parseOwed("1\n"))
+        assertEquals(emptySet<String>(), RootChrootCore.parseOwed(RootChrootCore.formatOwed(emptySet())))
+        assertEquals("a damaged line is dropped", setOf("mosquitto"), RootChrootCore.parseOwed("../x\nmosquitto\n"))
+    }
+
+    @Test fun choosingAModuleAgainGivesItAFreshStart() {
+        fun policy(vararg ids: String, oci: Boolean = false) = RootChrootCore.Policy(ids.toSet(), oci)
+        assertEquals(setOf("mosquitto"), policy().changedFrom(policy("mosquitto")))
+        assertEquals(setOf("a", "c"), policy("b", "c").changedFrom(policy("a", "b")))
+        assertEquals("images may move", setOf("a", "b"), policy("a", oci = true).changedFrom(policy("a", "b")))
+        assertTrue(policy("a").changedFrom(policy("a")).isEmpty())
+        val fallback = RootChrootCore.Fallback()
+        repeat(3) { for (name in listOf("mosquitto", "sonarr")) fallback.record(name, RootChrootCore.SETUP_FAILED, 10) }
+        fallback.forget(listOf("mosquitto"))
+        assertFalse(fallback.isFallback("mosquitto"))
+        assertTrue("another module's fallback stays", fallback.isFallback("sonarr"))
+        assertFalse("its failures are counted from zero", fallback.record("mosquitto", RootChrootCore.SETUP_FAILED, 10))
     }
 
     @Test fun malformedModuleSelectionFailsClosed() {

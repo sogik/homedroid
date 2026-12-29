@@ -87,6 +87,10 @@ object RootChrootCore {
     data class Policy(val selected: Set<String>, val oci: Boolean) {
         fun allows(appId: String, daemons: List<Candidate>) =
             appId in selected && eligible(daemons, oci)
+
+        /** The modules a change from [before] may move: those added or removed, and every chosen one when `oci` changed. */
+        fun changedFrom(before: Policy): Set<String> =
+            if (oci != before.oci) selected + before.selected else (selected - before.selected) + (before.selected - selected)
     }
 
     private fun selection(value: Any?): Set<String>? {
@@ -103,11 +107,13 @@ object RootChrootCore {
     fun policy(settings: JSONObject) = Policy(selection(settings.opt("selected")).orEmpty(), ociEnabled(settings))
 
     /**
-     * Whether [owed] files of an earlier run go back to the app before the chroot is used: once per app process, or when
-     * the chroot wasn't in use. Never while a daemon [running] in the chroot may be writing them.
+     * The daemons listed in [OWED_FILE]: they ran in the chroot and their files were not given back yet. Null when the
+     * file is from a version that only noted that there were some.
      */
-    fun returnsOwedFiles(owed: Boolean, running: Boolean, firstCheck: Boolean, wasActive: Boolean): Boolean =
-        owed && !running && (firstCheck || !wasActive)
+    fun parseOwed(text: String): Set<String>? =
+        if (text.trim() == "1") null else text.lines().map { it.trim() }.filter { validName(it) }.toSet()
+
+    fun formatOwed(names: Collection<String>): String = names.toSortedSet().joinToString("") { "$it\n" }
 
     /**
      * Validates a settings POST and returns the settings to save: [current] with the posted keys applied. A `selected`
@@ -473,6 +479,9 @@ object RootChrootCore {
             failures.remove(name)
             return true
         }
+
+        /** Gives [names] a fresh start: the user changed whether their module runs in the chroot. */
+        @Synchronized fun forget(names: Collection<String>) { names.forEach { failures.remove(it); reasons.remove(it) } }
 
         @Synchronized fun clear() { failures.clear(); reasons.clear() }
     }

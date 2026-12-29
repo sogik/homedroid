@@ -244,3 +244,20 @@ test('selection can be prepared while off and the checkbox posts exact module ID
     assert.deepEqual(plain(p.calls.at(-1)), ['root/chroot','POST',{settings:{selected:[]}}]);
   }
 });
+
+test('a tick that was not saved is taken back, and only one change is sent at a time', async () => {
+  const status = ON({choices: [{id: 'mosquitto', name: 'Mosquitto'}]}, {settings: {selected: ['mosquitto']}});
+  const p = rootPage('en', {status, fail: {status: 502, data: {error: 'x', code: 'failed'}}});
+  await p.P.renderRoot();
+  const off = {dataset: {module: 'mosquitto'}, checked: false}, image = {checked: true};
+  await p.CHG.rtChrootModule(off);
+  assert.equal(off.checked, true, 'the module still runs as root');
+  await p.CHG.rtChrootOci(image);
+  assert.equal(image.checked, false);
+  const ok = rootPage('en', {status});
+  await ok.P.renderRoot();
+  const a = {dataset: {module: 'mosquitto'}, checked: false}, b = {checked: true}, posts = () => ok.calls.filter(c => c[1] === 'POST').length;
+  await Promise.all([ok.CHG.rtChrootModule(a), ok.CHG.rtChrootOci(b)]);
+  assert.equal(posts(), 1);
+  assert.equal(b.checked, false, 'the second one is refused visibly');
+});

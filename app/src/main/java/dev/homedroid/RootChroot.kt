@@ -63,7 +63,31 @@ object RootChroot : RootFeature {
     // ---- the cheap side: used while building specs, never calls root --------------------------
 
     private fun dir(ctx: Context) = File(ctx.filesDir, RootChrootCore.DIR)
+    /** Which daemons wrote files as root that were not given back yet (see [RootChrootCore.parseOwed]). It outlives the app process. */
     private fun owed(ctx: Context) = File(dir(ctx), RootChrootCore.OWED_FILE)
+
+    private val owedLock = Any()
+    /** [returnFiles] is running: nothing may enter the chroot meanwhile. Written under [owedLock]. */
+    private var returning = false
+
+    private fun moduleNames(ctx: Context) = Apps(ctx, Paths(ctx)).installed().flatMap { it.serviceNames }
+
+    private fun owedNames(ctx: Context): Set<String> {
+        val text = runCatching { owed(ctx).readText() }.getOrNull() ?: return emptySet()
+        return RootChrootCore.parseOwed(text) ?: moduleNames(ctx).toSet()
+    }
+
+    /** Notes that [name] is about to write files as root. False when it can't be noted or files are being returned: then it must not start. */
+    private fun enter(ctx: Context, name: String): Boolean = synchronized(owedLock) {
+        if (returning) return false
+        val names = owedNames(ctx)
+        name in names || writeDurably(owed(ctx), RootChrootCore.formatOwed(names + name).toByteArray())
+    }
+
+    /** The files of [names] are the app's again. The file itself stays until [returnFiles] has covered everything. */
+    private fun settled(ctx: Context, names: Collection<String>) = synchronized(owedLock) {
+        if (owed(ctx).exists()) writeDurably(owed(ctx), RootChrootCore.formatOwed(owedNames(ctx) - names.toSet()).toByteArray())
+    }
 
     /** The last probe passed with the launcher this version ships: root's copy is not one of an older app version. */
     private fun readyHint(ctx: Context) =
@@ -86,10 +110,10 @@ object RootChroot : RootFeature {
      * fell back to proot takes the others with it.
      */
     fun wants(ctx: Context, appId: String, alpineRoot: File, daemons: List<Daemon>): Boolean {
-        if (daemons.any { fallback.isFallback(it.name) } || !active(ctx)) return false
+        if (!active(ctx)) return false
         val policy = RootChrootCore.policy(Root.get(ctx).settingsOf(id))
         if (lastPolicy == null) lastPolicy = policy
-        if (appId !in policy.selected) return false
+        if (appId !in policy.selected || daemons.any { fallback.isFallback(it.name) }) return false
         val candidates = daemons.map { d ->
             val isAlpine = d.rootfs == alpineRoot
             RootChrootCore.Candidate(
@@ -111,7 +135,6 @@ object RootChroot : RootFeature {
         val launcher = ensureLauncher(ctx) ?: return null
         val chrootBinds = alpine.chrootBinds(rootfs, binds)
         prepareMountPoints(rootfs, chrootBinds, aliasesFor(rootfs))
-        owed(ctx).let { if (!it.exists()) writeDurably(it, "1\n".toByteArray()) }
         val su = RootCore.SU_PATHS.firstOrNull { File(it).exists() } ?: RootCore.SU_PATHS.first()
         return RootChrootCore.launchCommand(
             su, RootChrootCore.rootLauncherPath(ctx.packageName), name, rootfs.path, workdir, aliasesFor(rootfs), chrootBinds,
@@ -208,13 +231,17 @@ object RootChroot : RootFeature {
      * returned. Each attempt (the Supervisor retries with its usual backoff) stops what is left again. Without root a
      * hold stays: that process was seen alive and nothing can tell that it ended.
      */
-    fun startHook(ctx: Context): (Spec) -> Boolean = hook@{ spec ->
-        if (awaitsCheck(ctx) && Apps(ctx, Paths(ctx)).installed().any { spec.name in it.serviceNames }) return@hook false
-        if (held.isEmpty()) return@hook true
+    fun startHook(ctx: Context): (Spec) -> Boolean = { spec ->
+        if (RootChrootCore.isChroot(spec.command)) released(ctx, spec) && enter(ctx, spec.name)
+        else !awaitsFiles(ctx, spec.name) && released(ctx, spec)
+    }
+
+    private fun released(ctx: Context, spec: Spec): Boolean {
+        if (held.isEmpty()) return true
         val apps = Apps(ctx, Paths(ctx)).installed().map { it.serviceNames }
         fun mine() = RootChrootCore.withSiblings(listOf(spec.name), apps).filter { it in held }
-        if (mine().isEmpty()) return@hook true
-        val sh = session(ctx) ?: return@hook false
+        if (mine().isEmpty()) return true
+        val sh = session(ctx) ?: return false
         // On its own thread: stopping the daemon interrupts this one, and an interrupted command would leave the shell busy.
         val retry = Thread({
             runCatching {
@@ -228,17 +255,18 @@ object RootChroot : RootFeature {
             }
         }, "chroot-handback").apply { isDaemon = true; start() }
         retry.join()
-        mine().isEmpty()
+        return mine().isEmpty()
     }
 
     /**
-     * The modules last ran in the chroot (files owed), but this version's launcher was not checked yet: right after an
-     * app update. Under proot they would find files they can't read, so they wait for [apply], or for root to be refused.
+     * [name] last ran in the chroot and now starts under proot, where it can't read its files: they were not given back,
+     * because the app was updated or killed in between. It waits for [apply] to do that, or for root to be refused.
      */
-    private fun awaitsCheck(ctx: Context): Boolean {
-        if (checked || !owed(ctx).exists() || readyHint(ctx)) return false
+    private fun awaitsFiles(ctx: Context, name: String): Boolean {
+        if (checked || !owed(ctx).exists()) return false
         val cfg = Config(ctx)
-        return cfg.rootEnabled && cfg.rootFeatureEnabled(id) && Root.get(ctx).state() != RootCore.State.DENIED
+        return cfg.rootEnabled && cfg.rootFeatureEnabled(id) && Root.get(ctx).state() != RootCore.State.DENIED &&
+            name in owedNames(ctx)
     }
 
     /** Stops the chroot daemons [names] and checks that they ended; the ones seen alive are held. */
@@ -293,6 +321,7 @@ object RootChroot : RootFeature {
                 HANDBACK_MS,
             )
         }
+        if (fix.ok) settled(ctx, done)
         release(done)
         audit(ctx, "files back to the app: ${if (fix.ok) "done" else "failed (${fix.code})"}")
         if (!fix.ok) Jobs.line("Chroot: some files may still belong to root (${fix.code})")
@@ -357,7 +386,7 @@ object RootChroot : RootFeature {
         val app = ctx.applicationContext
         // Editing the selection or the OCI opt-in changes which daemons are eligible: reconcile once, like the switch does.
         val policy = RootChrootCore.policy(settings)
-        val policyChanged = lastPolicy != null && lastPolicy != policy
+        val before = lastPolicy
         val was = active(app)
         val paths = Paths(app)
         val alpine = Alpine(app, paths)
@@ -391,13 +420,8 @@ object RootChroot : RootFeature {
             else if (owed(app).exists() && chrootDaemonNames().isEmpty()) returnFiles(app, shell)
             return RootCore.Outcome.unsupported("the chroot check failed at: ${p.failed}")
         }
-        // Before anything new enters the chroot: modules that ran there in an earlier app process may not be selected any
-        // more (an update starts with an empty selection), and nothing else would give them their files back.
-        if (RootChrootCore.returnsOwedFiles(owed(app).exists(), chrootDaemonNames().isNotEmpty(), firstCheck = !checked, wasActive = was)) {
-            audit(app, "files of an earlier run back to the app")
-            val fix = returnFiles(app, shell)
-            if (!fix.ok) Jobs.line("Chroot: some files may still belong to root (${fix.code})")
-        }
+        // Only the first time in this app process, or when it wasn't in use: later moves go through [handbackHook].
+        if (!checked || !was) returnStranded(app, shell)
         ready = true
         // Only now: after a failed attempt the next one still has to reconcile.
         lastPolicy = policy
@@ -414,11 +438,37 @@ object RootChroot : RootFeature {
             fallback.clear()
             audit(app, "turning on: check passed, restarting modules in the chroot")
             ServerService.reconcile(app)
-        } else if (policyChanged) {
+        } else if ((before != null && before != policy) || strays(app, policy)) {
+            if (before != null) {
+                val changed = policy.changedFrom(before)
+                fallback.forget(Apps(app, paths).catalog.filter { it.id in changed }.flatMap { it.serviceNames })
+            }
             audit(app, "module selection or image setting changed: reconciling modules")
             ServerService.reconcile(app)
         }
         return RootCore.Outcome.OK
+    }
+
+    /** A module that isn't selected (any more) is in the chroot: another reconcile ran between two quick changes. */
+    private fun strays(ctx: Context, policy: RootChrootCore.Policy): Boolean {
+        val running = chrootDaemonNames()
+        if (running.isEmpty()) return false
+        val chosen = Apps(ctx, Paths(ctx)).installed().filter { it.id in policy.selected }.flatMap { it.serviceNames }
+        return running.any { it !in chosen }
+    }
+
+    /**
+     * Gives back the files of daemons that ran in the chroot in an earlier app process and don't any more: an update
+     * starts with an empty selection, and the app can be killed between saving a selection and moving the module. They
+     * wait for this in [awaitsFiles].
+     */
+    private fun returnStranded(app: Context, shell: RootShell) {
+        val stranded = owedNames(app) - chrootDaemonNames().toSet()
+        if (stranded.isEmpty()) return
+        audit(app, "files of an earlier run back to the app: ${stranded.joinToString()}")
+        val all = returnFiles(app, shell, onlyIfUnused = true)
+        if (all == null) handBack(app, shell, stranded, emptyList())
+        else if (!all.ok) Jobs.line("Chroot: some files may still belong to root (${all.code})")
     }
 
     /** The chroot is off but its files were never all handed back: the phone restarted or root went away meanwhile. */
@@ -433,14 +483,24 @@ object RootChroot : RootFeature {
     }
 
     /** Ends what is left in the chroot and makes every file the app's again; for good only when nothing runs in the chroot any more. */
-    private fun returnFiles(app: Context, shell: RootShell): RootShell.Result = synchronized(handbackLock) {
-        val ended = stopAll(app, shell, emptyList())
-        if (!ended.ok) return ended
-        val waiting = held
-        val fix = shell.run(RootChrootCore.chownCommand(Process.myUid(), chownDirs(Paths(app))), HANDBACK_MS)
-        release(waiting)
-        if (fix.ok && chrootDaemonNames().isEmpty()) owed(app).delete()
-        return fix
+    private fun returnFiles(app: Context, shell: RootShell): RootShell.Result = returnFiles(app, shell, onlyIfUnused = false)!!
+
+    /** With [onlyIfUnused], null and nothing done when a daemon is in the chroot or about to enter it. */
+    private fun returnFiles(app: Context, shell: RootShell, onlyIfUnused: Boolean): RootShell.Result? = synchronized(handbackLock) {
+        // In this order: a daemon that got past [enter] before is already listed by the Supervisor.
+        synchronized(owedLock) { returning = true }
+        try {
+            if (onlyIfUnused && chrootDaemonNames().isNotEmpty()) return null
+            val ended = stopAll(app, shell, emptyList())
+            if (!ended.ok) return ended
+            val waiting = held
+            val fix = shell.run(RootChrootCore.chownCommand(Process.myUid(), chownDirs(Paths(app))), HANDBACK_MS)
+            release(waiting)
+            if (fix.ok && chrootDaemonNames().isEmpty()) owed(app).delete()
+            return fix
+        } finally {
+            synchronized(owedLock) { returning = false }
+        }
     }
 
     override fun revert(ctx: Context, shell: RootShell, settings: JSONObject): RootCore.Outcome {
@@ -467,8 +527,12 @@ object RootChroot : RootFeature {
     override fun status(ctx: Context, settings: JSONObject): JSONObject {
         val p = probe
         val choices = JSONArray()
-        for (app in Apps(ctx, Paths(ctx)).installed()) {
-            if (app.custom || app.services.any { it.sysvipc }) continue
+        val apps = Apps(ctx, Paths(ctx))
+        for (app in apps.installed()) {
+            // Left out: what can never run in the chroot (see [RootChrootCore.eligible]).
+            if (app.custom || app.services.any { svc ->
+                    svc.sysvipc || (svc.image != null && RootChrootCore.isAliasShadowed(aliasesFor(apps.imageDir(app, svc.image)), svc.binds))
+                }) continue
             choices.put(JSONObject().put("id", app.id).put("name", app.name).put("image", app.images.isNotEmpty()))
         }
         return JSONObject()
