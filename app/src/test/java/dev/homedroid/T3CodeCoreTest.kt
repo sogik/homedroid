@@ -574,6 +574,16 @@ class T3CodeCoreTest {
             """.trimIndent(),
         )
 
+        val badSum = File(tmp.root, "badsum")
+        writeMock("uname", "echo aarch64")
+        writeMock("curl", """
+            echo "curl ${'$'}*" >> '${callsFile.path}'
+            while [ ${'$'}# -gt 0 ]; do [ "${'$'}1" = -o ] && : > "${'$'}2"; shift; done
+        """.trimIndent())
+        writeMock("sha256sum", "cat >> '${callsFile.path}'\n[ ! -e '${badSum.path}' ]")
+        writeMock("tar", "echo new > \"${'$'}4/uv\"; echo new > \"${'$'}4/uvx\"")
+        writeMock("unzip", "echo new > \"${'$'}4/ast-grep\"; echo new > \"${'$'}4/sg\"")
+
         fun runTools(arg: String): Int {
             val pb = ProcessBuilder("/bin/sh", scriptFile.path, arg)
             pb.environment()["HOMEDROID_AGENT_TOOLS_ROOT"] = root.path
@@ -609,10 +619,33 @@ class T3CodeCoreTest {
         assertTrue(codexToml.readText().startsWith(T3CodeCore.AGENT_TOOLS_MARKER))
         assertTrue(codexToml.readText().contains("developer_instructions = '''"))
 
-        // Retry online succeeds, links fd, clears error, writes stamp.
+        // A download that fails its checksum installs nothing, and the user's own yq is never replaced.
         offlineFile.delete()
+        val localBin = File(root, "usr/local/bin").apply { mkdirs() }
+        val userYq = File(localBin, "yq").apply { writeText("user yq") }
+        badSum.writeText("")
+        assertEquals(1, runTools("enable"))
+        assertFalse(T3CodeCore.readAgentToolsReady(root))
+        assertEquals("Could not install uv 0.14.0", T3CodeCore.readAgentToolsError(runtimeDir))
+        assertEquals(setOf("fd", "yq"), localBin.list()!!.toSet())
+        badSum.delete()
+        // An interrupted earlier run left a staging folder and one of uv's two programs.
+        File(localBin, ".homedroid-tool-old").mkdirs()
+        File(localBin, "uv").writeText("old")
+        File(root, "etc/homedroid/.tool-uv").writeText("installing\n")
+
+        // Retry online succeeds, links fd, clears error, writes stamp.
         assertEquals(0, runTools("enable"))
         assertTrue(T3CodeCore.readAgentToolsReady(root))
+        assertEquals(setOf("fd", "uv", "uvx", "ast-grep", "yq"), localBin.list()!!.toSet())
+        assertEquals("new\n", File(localBin, "uv").readText())
+        assertTrue(File(localBin, "ast-grep").canExecute())
+        assertEquals("user yq", userYq.readText())
+        assertEquals("link-mode = \"copy\"\n", File(root, "etc/uv/uv.toml").readText())
+        val arm = T3CodeCore.AGENT_TOOLS_PINNED.first()
+        assertTrue(callsFile.readText().contains(arm.arm64Url))
+        assertTrue(callsFile.readText().contains("${arm.arm64Sha256}  "))
+        assertFalse(callsFile.readText().contains(arm.amd64Url))
         assertNull(T3CodeCore.readAgentToolsError(runtimeDir))
         assertEquals(fdfind.path, Files.readSymbolicLink(File(root, "usr/local/bin/fd").toPath()).toString())
         val callsAfterInstall = callsFile.readLines().size
@@ -655,5 +688,18 @@ class T3CodeCoreTest {
         flag.delete()
         assertEquals(0, runTools("disable"))
         assertTrue(Files.isSymbolicLink(codexToml.toPath()))
+    }
+
+    @Test
+    fun `pinned agent tools name their version and a distinct checksum for each CPU`() {
+        val tools = T3CodeCore.AGENT_TOOLS_PINNED
+        assertEquals(tools.size * 2, tools.flatMap { listOf(it.arm64Sha256, it.amd64Sha256) }.toSet().size)
+        for (t in tools) {
+            assertTrue(t.name, listOf(t.arm64Sha256, t.amd64Sha256).all { it.matches(Regex("[0-9a-f]{64}")) })
+            assertTrue(t.name, listOf(t.arm64Url, t.amd64Url).all { it.startsWith("https://github.com/") && "${t.version}/" in it })
+            assertTrue(t.name, "arm64" in t.arm64Url || "aarch64" in t.arm64Url)
+            assertTrue(t.name, "amd64" in t.amd64Url || "x86_64" in t.amd64Url)
+            assertTrue("the guide must mention ${t.name}", "`${t.name}`" in T3CodeCore.AGENT_GUIDE)
+        }
     }
 }

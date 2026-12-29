@@ -719,7 +719,7 @@
     <string name="t3code_working">请稍候…</string>
     <string name="t3code_not_running">请先启动 T3 Code</string>
     <string name="t3code_agent_tools">代理工具</string>
-    <string name="t3code_agent_tools_supporting">CLI、Python 与构建工具（约 52 MB）及这台手机的代理环境指南</string>
+    <string name="t3code_agent_tools_supporting">CLI、Python 与构建工具（约 92 MB）及这台手机的代理环境指南</string>
     <string name="t3code_agent_tools_installing">正在后台安装代理工具…</string>
     <string name="t3code_agent_tools_ready">已安装工具与手机环境指南</string>
     <string name="t3code_agent_tools_error">安装失败：%1$s</string>

@@ -16,7 +16,7 @@ object T3Code {
     private const val CACHE_TTL_MS = 15_000L
     private const val STATUS_TIMEOUT_SEC = 15L
     private const val ACTION_TIMEOUT_SEC = 25L
-    private const val TOOLS_TIMEOUT_SEC = 300L
+    private const val TOOLS_TIMEOUT_SEC = 600L
     private const val PUBLISH_PROMPT_WAIT_MS = 12_000L
     private const val PUBLISH_FLOW_TIMEOUT_MS = 600_000L
 

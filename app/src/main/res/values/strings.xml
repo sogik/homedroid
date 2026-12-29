@@ -722,7 +722,7 @@
     <string name="t3code_working">Working…</string>
     <string name="t3code_not_running">Start T3 Code first</string>
     <string name="t3code_agent_tools">Agent tools</string>
-    <string name="t3code_agent_tools_supporting">CLI, Python and build tools (~52 MB) plus a phone guide for coding agents</string>
+    <string name="t3code_agent_tools_supporting">CLI, Python and build tools (~92 MB) plus a phone guide for coding agents</string>
     <string name="t3code_agent_tools_installing">Installing agent tools in the background…</string>
     <string name="t3code_agent_tools_ready">Tools and phone guide installed</string>
     <string name="t3code_agent_tools_error">Install failed: %1$s</string>

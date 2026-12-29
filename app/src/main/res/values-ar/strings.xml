@@ -735,7 +735,7 @@
     <string name="t3code_working">لحظة…</string>
     <string name="t3code_not_running">شغّل T3 Code أولًا</string>
     <string name="t3code_agent_tools">أدوات الوكلاء</string>
-    <string name="t3code_agent_tools_supporting">أدوات سطر الأوامر وPython والبناء (نحو 52 MB) مع دليل لهذا الهاتف للوكلاء</string>
+    <string name="t3code_agent_tools_supporting">أدوات سطر الأوامر وPython والبناء (نحو 92 MB) مع دليل لهذا الهاتف للوكلاء</string>
     <string name="t3code_agent_tools_installing">جارٍ تثبيت أدوات الوكلاء في الخلفية…</string>
     <string name="t3code_agent_tools_ready">تم تثبيت الأدوات ودليل الهاتف</string>
     <string name="t3code_agent_tools_error">فشل التثبيت: %1$s</string>
