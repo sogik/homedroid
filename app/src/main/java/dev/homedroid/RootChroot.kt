@@ -68,7 +68,7 @@ object RootChroot : RootFeature {
     private fun owed(ctx: Context) = File(dir(ctx), RootChrootCore.OWED_FILE)
 
     private val owedLock = Any()
-    /** [returnFiles] is running: nothing may enter the chroot meanwhile. Written under [owedLock]. */
+    /** The files of every module are being returned: nothing may enter the chroot meanwhile. Written under [owedLock]. */
     private var returning = false
 
     private fun moduleNames(ctx: Context) = Apps(ctx, Paths(ctx)).installed().flatMap { it.serviceNames }
@@ -346,10 +346,12 @@ object RootChroot : RootFeature {
         val done = names.filterNot { it in waiting }
         if (done.isEmpty()) return@synchronized
         val uid = Process.myUid()
-        val fix = if ((held - done.toSet()).isEmpty() && RootChrootCore.isGlobalHandback(done, chrootDaemonNames(), starting)) {
-            // Nothing is left in the chroot: the whole device can be handed back in one go.
-            sh.run(RootChrootCore.chownCommand(uid, chownDirs(paths)), HANDBACK_MS)
-        } else {
+        // Nothing is left in the chroot: the whole device can be handed back in one go.
+        val all = if ((held - done.toSet()).isEmpty()) whileNothingEnters {
+            if (!RootChrootCore.isGlobalHandback(done, chrootDaemonNames(), starting)) null
+            else sh.run(RootChrootCore.chownCommand(uid, chownDirs(paths)), HANDBACK_MS)
+        } else null
+        val fix = all ?: run {
             // Other modules keep running in the chroot: only the folders of those that just left it are touched. A
             // module's own daemons always leave together ([wants]).
             val leaving = apps.installed().filter { app -> app.serviceNames.any { it in done } }
@@ -530,9 +532,7 @@ object RootChroot : RootFeature {
 
     /** With [onlyIfUnused], null and nothing done when a daemon is in the chroot or about to enter it. */
     private fun returnFiles(app: Context, shell: RootShell, onlyIfUnused: Boolean): RootShell.Result? = synchronized(handbackLock) {
-        // In this order: a daemon that got past [enter] before is already listed by the Supervisor.
-        synchronized(owedLock) { returning = true }
-        try {
+        whileNothingEnters {
             if (onlyIfUnused && chrootDaemonNames().isNotEmpty()) return null
             val ended = stopAll(app, shell, emptyList())
             if (!ended.ok) return ended
@@ -540,10 +540,17 @@ object RootChroot : RootFeature {
             val fix = shell.run(RootChrootCore.chownCommand(Process.myUid(), chownDirs(Paths(app))), HANDBACK_MS)
             release(waiting)
             if (fix.ok && chrootDaemonNames().isEmpty()) owed(app).delete()
-            return fix
-        } finally {
-            synchronized(owedLock) { returning = false }
+            fix
         }
+    }
+
+    /**
+     * Runs [block], which returns the files of every module, while [enter] refuses all starts in the chroot. A daemon
+     * that got past [enter] before is already in [chrootDaemonNames], so [block] has to look there itself. Needs [handbackLock].
+     */
+    private inline fun <T> whileNothingEnters(block: () -> T): T {
+        synchronized(owedLock) { returning = true }
+        try { return block() } finally { synchronized(owedLock) { returning = false } }
     }
 
     override fun revert(ctx: Context, shell: RootShell, settings: JSONObject): RootCore.Outcome {

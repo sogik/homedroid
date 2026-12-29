@@ -368,6 +368,8 @@ object RootChrootCore {
      * Needed because proot, running as the app, can't write files owned by root, and nor can the app delete them.
      * Folders in [exclude] are left alone: data of a daemon still running in the chroot, which may have given its files
      * to a user of its own (mosquitto, MariaDB) and would lose access to them.
+     * The chroot's own /tmp of an image ([TMP_DIR], in one of [dirs] or right below it) is emptied instead: what root
+     * made there would be refused as someone else's at the next start in the chroot.
      */
     fun chownCommand(uid: Int, dirs: Collection<String>, exclude: Collection<String> = emptyList()): String {
         if (dirs.isEmpty()) return "true"
@@ -379,6 +381,10 @@ object RootChrootCore {
             "fail=0\n" +
             "for d in $roots; do\n" +
             "  [ ! -e \"\$d\" ] && continue\n" +
+            "  for t in \"\$d/$TMP_DIR\" \"\$d\"/*/$TMP_DIR; do\n" +
+            "    [ -d \"\$t\" ] && [ ! -L \"\$t\" ] || continue\n" +
+            "    find \"\$t\" -xdev -mindepth 1 -maxdepth 1 -exec rm -rf {} + || fail=1\n" +
+            "  done\n" +
             "  find \"\$d\" -xdev $prune\\( ! -user $uid -o ! -group $uid \\) -exec sh -c 'rc=0; c=\"\$1\"; shift; " +
             "chown -h $uid:$uid \"\$@\" || rc=1; [ -n \"\$c\" ] && [ \"\$c\" != \"?\" ] && { chcon -h \"\$c\" \"\$@\" || rc=1; }; exit \$rc' _ \"\$ctx\" {} + || fail=1\n" +
             "done\n" +

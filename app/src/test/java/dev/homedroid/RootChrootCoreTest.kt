@@ -344,6 +344,28 @@ class RootChrootCoreTest {
         assertEquals("and a successful chown passes", 0 to setOf("", "/root-owned.txt"), runChown(box, data, 0).let { it.first to it.second.toSet() })
     }
 
+    /** Otherwise Claude Code's folder in it would be the app's, and refused, the next time the module enters the chroot. */
+    @Test fun recoveryEmptiesTheChrootsOwnTmp() {
+        val box = tmp.newFolder("chown-tmp")
+        val images = File(box, "images").apply { mkdirs() }
+        val secret = File(box, "outside/secret").apply { parentFile!!.mkdirs(); writeText("x") }
+        val own = File(images, "t3code-server/${RootChrootCore.TMP_DIR}")
+        val kept = File(images, "t3code-server/tmp/old").apply { parentFile!!.mkdirs(); writeText("x") }
+        // Once with the folder of all images, once with this one's.
+        for (dir in listOf(images, own.parentFile!!)) {
+            File(own, "claude-0/a b").mkdirs(); File(own, ".hidden").writeText("x")
+            java.nio.file.Files.createSymbolicLink(File(own, "link").toPath(), secret.parentFile!!.toPath())
+            assertEquals(0, runChown(box, dir, 0).first)
+            assertEquals("the folder stays: it is what the next start mounts", emptyList<String>(), own.list()!!.toList())
+        }
+        assertTrue("links are not followed", secret.exists())
+        assertTrue("the image's own /tmp stays", kept.exists())
+        val linked = File(images, "other").apply { mkdirs() }
+        java.nio.file.Files.createSymbolicLink(File(linked, RootChrootCore.TMP_DIR).toPath(), secret.parentFile!!.toPath())
+        assertEquals(0, runChown(box, images, 0).first)
+        assertTrue("nor is a link in its place", secret.exists())
+    }
+
     @Test fun recoveryLeavesTheDataOfRunningDaemonsAlone() {
         val box = tmp.newFolder("chown-exclude")
         val data = File(box, "alpine").apply { mkdirs() }
