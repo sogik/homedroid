@@ -665,7 +665,8 @@ Homedroid has root, possibly the whole phone. Use it for your own apps and for s
 
 An optional **Agent tools** switch in T3 Code's settings (off by default) installs common Debian CLI, Python and
 build tools (`ripgrep`, `fd-find`, `jq`, `tmux`, `btop`, `build-essential`, `python3-venv`/`pip`, `sqlite3`, `git-lfs`
-and others; about 52 MB to download and 200 MB on disk) and adds a phone-tailored environment guide for Claude Code
+and others) plus checksum-verified upstream releases of `uv`, `ast-grep` and `yq` (about 92 MB to download and
+300 MB on disk in total), and adds a phone-tailored environment guide for Claude Code
 (`/etc/claude-code/CLAUDE.md`), Codex (`/etc/codex/managed_config.toml`) and Antigravity (via a managed
 `homedroid-agent-tools` plugin) without touching your own rule files in `/root`.
 

@@ -697,7 +697,7 @@
     <string name="t3code_working">잠시만요…</string>
     <string name="t3code_not_running">먼저 T3 Code를 시작하세요</string>
     <string name="t3code_agent_tools">에이전트 도구</string>
-    <string name="t3code_agent_tools_supporting">CLI, Python 및 빌드 도구(~52 MB)와 코딩 에이전트용 기기 환경 안내</string>
+    <string name="t3code_agent_tools_supporting">CLI, Python 및 빌드 도구(~92 MB)와 코딩 에이전트용 기기 환경 안내</string>
     <string name="t3code_agent_tools_installing">백그라운드에서 에이전트 도구를 설치하는 중…</string>
     <string name="t3code_agent_tools_ready">도구와 기기 환경 안내가 설치됨</string>
     <string name="t3code_agent_tools_error">설치 실패: %1$s</string>
