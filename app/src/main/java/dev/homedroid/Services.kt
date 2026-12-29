@@ -203,7 +203,7 @@ object Services {
                         }
                     }
                     val chroot = RootChroot.wants(
-                        ctx, alpine.root,
+                        ctx, app.id, alpine.root,
                         runs.map { (name, _, bindsAndEnv) -> RootChroot.Daemon(name, alpine.root, bindsAndEnv.first, EngramCloudCore.needsSysvipc(name)) },
                     )
                     for ((name, runCmd, bindsAndEnv) in runs) {
@@ -214,7 +214,7 @@ object Services {
                     val tailscaleProxy = c.tailscaleEnabled && c.tailscaleProxy
                     if (app.id == T3CodeCore.APP_ID) T3Code.syncAgentToolsFiles(apps, app, c.t3CodeAgentToolsEnabled)
                     val chroot = RootChroot.wants(
-                        ctx, alpine.root,
+                        ctx, app.id, alpine.root,
                         app.services.map { svc ->
                             RootChroot.Daemon("${app.id}-${svc.name}", svc.image?.let { apps.imageDir(app, it) } ?: alpine.root, svc.binds, svc.sysvipc)
                         },

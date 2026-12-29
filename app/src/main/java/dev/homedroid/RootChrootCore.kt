@@ -1,5 +1,6 @@
 package dev.homedroid
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -80,11 +81,46 @@ object RootChrootCore {
     fun ociEnabled(settings: JSONObject): Boolean = settings.optBoolean(SETTING_OCI, false)
 
     /**
-     * Validates a settings POST and returns the settings to save: [current] with the posted keys applied.
-     * An `oci` value that isn't a boolean is rejected; unknown keys are left to the API layer.
+     * Which modules the user chose for the chroot, and whether images may join. A missing or malformed selection is an
+     * empty one, so settings saved by a version without it never give a module root.
+     */
+    data class Policy(val selected: Set<String>, val oci: Boolean) {
+        fun allows(appId: String, daemons: List<Candidate>) =
+            appId in selected && eligible(daemons, oci)
+    }
+
+    private fun selection(value: Any?): Set<String>? {
+        if (value !is JSONArray) return null
+        val ids = mutableSetOf<String>()
+        for (i in 0 until value.length()) {
+            val id = value.opt(i) as? String ?: return null
+            if (!Regex("[a-z0-9][a-z0-9_-]{0,79}").matches(id) || id.startsWith("custom-")) return null
+            ids.add(id)
+        }
+        return ids
+    }
+
+    fun policy(settings: JSONObject) = Policy(selection(settings.opt("selected")).orEmpty(), ociEnabled(settings))
+
+    /**
+     * Whether [owed] files of an earlier run go back to the app before the chroot is used: once per app process, or when
+     * the chroot wasn't in use. Never while a daemon [running] in the chroot may be writing them.
+     */
+    fun returnsOwedFiles(owed: Boolean, running: Boolean, firstCheck: Boolean, wasActive: Boolean): Boolean =
+        owed && !running && (firstCheck || !wasActive)
+
+    /**
+     * Validates a settings POST and returns the settings to save: [current] with the posted keys applied. A `selected`
+     * that isn't a list of catalog module ids or an `oci` that isn't a boolean is rejected; unknown keys are left to the
+     * API layer.
      */
     fun settings(posted: JSONObject, current: JSONObject): JSONObject {
         val next = JSONObject(current.toString())
+        if (posted.has("selected")) {
+            val ids = selection(posted.opt("selected"))
+                ?: throw RootCore.Invalid("invalid", "Expected an array of catalog module IDs")
+            next.put("selected", JSONArray(ids.sorted()))
+        }
         if (posted.has(SETTING_OCI)) {
             val value = posted.opt(SETTING_OCI)
             if (value !is Boolean) throw RootCore.Invalid("invalid", "\"oci\" must be true or false")
@@ -120,15 +156,16 @@ object RootChrootCore {
         val sysvipc: Boolean = false,
         val hasShellAndEnv: Boolean = true,
         val aliasShadowed: Boolean = false,
+        val fileBind: Boolean = false,
     )
 
     /**
-     * Whether a daemon may run in the chroot. The Alpine rootfs always may (no System V IPC, which the kernel lacks
-     * and proot emulates). A pulled OCI image only when the user opted in, it has a real `/bin/sh` and `env`, and no
+     * Whether a daemon may run in the chroot. The Alpine rootfs may (no System V IPC, which the kernel lacks and proot
+     * emulates, and no single file bound: toybox's mount takes a file for a disk image). A pulled OCI image only when the user opted in, it has a real `/bin/sh` and `env`, and no
      * module bind shadows the rootfs's own path. User containers (`custom-`) never do.
      */
     fun eligible(d: Candidate, ociEnabled: Boolean = false): Boolean {
-        if (d.sysvipc || !validName(d.name) || d.name.startsWith("custom-")) return false
+        if (d.fileBind || d.sysvipc || !validName(d.name) || d.name.startsWith("custom-")) return false
         return d.alpineRootfs || (ociEnabled && d.hasShellAndEnv && !d.aliasShadowed)
     }
 

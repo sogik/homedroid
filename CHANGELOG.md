@@ -5,6 +5,7 @@ What changed in each Homedroid release, newest first. Each release also has full
 
 ## Unreleased
 
+- Experimental chroot: choose in the dashboard which modules run in it. Nothing is chosen at first: after this update, modules that ran in the chroot return to proot until you choose them. Modules that mount a single file stay on proot.
 - Experimental chroot: optionally run container-image modules in it too (off by default; modules in the chroot run as real root).
 - Experimental chroot: modules get their own `/dev` with a working `/dev/shm`, and see USB disks mounted by Homedroid.
 - Experimental chroot: backups, restores, updates, moves and uninstalls first get back files a module wrote as root. A USB disk is only unmounted once the modules using it have really stopped.

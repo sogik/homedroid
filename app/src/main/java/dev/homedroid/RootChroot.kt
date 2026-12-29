@@ -43,8 +43,8 @@ object RootChroot : RootFeature {
     /** [apply] finished once in this app process, with whatever result (see [startHook]). */
     @Volatile private var checked = false
     @Volatile private var launcherWritten = false
-    /** The `oci` setting the modules were last built with, as far as [apply] knows: a change makes [apply] reconcile the modules. */
-    @Volatile private var lastOci: Boolean? = null
+    /** The policy the modules were last built with, as far as [apply] knows: a change makes [apply] reconcile the modules. */
+    @Volatile private var lastPolicy: RootChrootCore.Policy? = null
     /** [revert] is running: root is still there for [handbackHook] even if the master switch stopped waiting for it. */
     @Volatile private var reverting = false
     private val fallback = RootChrootCore.Fallback()
@@ -85,19 +85,22 @@ object RootChroot : RootFeature {
      * flags and local files only. Decided once per module, so its daemons never end up in different runtimes; one that
      * fell back to proot takes the others with it.
      */
-    fun wants(ctx: Context, alpineRoot: File, daemons: List<Daemon>): Boolean {
+    fun wants(ctx: Context, appId: String, alpineRoot: File, daemons: List<Daemon>): Boolean {
         if (daemons.any { fallback.isFallback(it.name) } || !active(ctx)) return false
-        val oci = RootChrootCore.ociEnabled(Root.get(ctx).settingsOf(id))
-        if (lastOci == null) lastOci = oci
+        val policy = RootChrootCore.policy(Root.get(ctx).settingsOf(id))
+        if (lastPolicy == null) lastPolicy = policy
+        if (appId !in policy.selected) return false
         val candidates = daemons.map { d ->
             val isAlpine = d.rootfs == alpineRoot
             RootChrootCore.Candidate(
                 d.name, isAlpine, d.sysvipc,
                 hasShellAndEnv = isAlpine || (RootfsCore.hasShell(d.rootfs) && RootfsCore.resolvedEnvBinary(d.rootfs) != null),
+                // Android toybox treats file binds (e.g. the shared PostgreSQL secret) as loop devices.
+                fileBind = d.binds.any { (host, _) -> host.startsWith("/") && File(host).isFile },
                 aliasShadowed = !isAlpine && RootChrootCore.isAliasShadowed(aliasesFor(d.rootfs), d.binds),
             )
         }
-        return RootChrootCore.eligible(candidates, oci)
+        return policy.allows(appId, candidates)
     }
 
     /** The argv for [name] in [rootfs]; null if the launcher can't be put in place (then the daemon runs under proot). */
@@ -352,9 +355,9 @@ object RootChroot : RootFeature {
 
     private fun turnOn(ctx: Context, shell: RootShell, settings: JSONObject): RootCore.Outcome {
         val app = ctx.applicationContext
-        // Turning the OCI opt-in on or off changes which daemons are eligible: reconcile once, like the switch does.
-        val oci = RootChrootCore.ociEnabled(settings)
-        val ociChanged = lastOci != null && lastOci != oci
+        // Editing the selection or the OCI opt-in changes which daemons are eligible: reconcile once, like the switch does.
+        val policy = RootChrootCore.policy(settings)
+        val policyChanged = lastPolicy != null && lastPolicy != policy
         val was = active(app)
         val paths = Paths(app)
         val alpine = Alpine(app, paths)
@@ -388,9 +391,16 @@ object RootChroot : RootFeature {
             else if (owed(app).exists() && chrootDaemonNames().isEmpty()) returnFiles(app, shell)
             return RootCore.Outcome.unsupported("the chroot check failed at: ${p.failed}")
         }
+        // Before anything new enters the chroot: modules that ran there in an earlier app process may not be selected any
+        // more (an update starts with an empty selection), and nothing else would give them their files back.
+        if (RootChrootCore.returnsOwedFiles(owed(app).exists(), chrootDaemonNames().isNotEmpty(), firstCheck = !checked, wasActive = was)) {
+            audit(app, "files of an earlier run back to the app")
+            val fix = returnFiles(app, shell)
+            if (!fix.ok) Jobs.line("Chroot: some files may still belong to root (${fix.code})")
+        }
         ready = true
         // Only now: after a failed attempt the next one still has to reconcile.
-        lastOci = oci
+        lastPolicy = policy
         runCatching { File(dir(app), RootChrootCore.READY_FILE).writeText(launcherSha(app) + "\n") }
         // Daemons of an earlier app process that no longer exist: end them (gently, then for good).
         val keep = chrootDaemonNames()
@@ -404,9 +414,8 @@ object RootChroot : RootFeature {
             fallback.clear()
             audit(app, "turning on: check passed, restarting modules in the chroot")
             ServerService.reconcile(app)
-        } else if (ociChanged) {
-            fallback.clear()
-            audit(app, "oci ${if (oci) "on" else "off"}: restarting modules")
+        } else if (policyChanged) {
+            audit(app, "module selection or image setting changed: reconciling modules")
             ServerService.reconcile(app)
         }
         return RootCore.Outcome.OK
@@ -457,7 +466,13 @@ object RootChroot : RootFeature {
 
     override fun status(ctx: Context, settings: JSONObject): JSONObject {
         val p = probe
+        val choices = JSONArray()
+        for (app in Apps(ctx, Paths(ctx)).installed()) {
+            if (app.custom || app.services.any { it.sysvipc }) continue
+            choices.put(JSONObject().put("id", app.id).put("name", app.name).put("image", app.images.isNotEmpty()))
+        }
         return JSONObject()
+            .put("choices", choices)
             .put("active", active(ctx))
             .put("ready", ready)
             .put("oci", RootChrootCore.ociEnabled(settings))

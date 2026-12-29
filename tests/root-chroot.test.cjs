@@ -119,9 +119,10 @@ test('mock: off reports nothing running; on lists the modules and the fallback; 
   const r = await mock(t);
   const off = (await r('root')).data.features.chroot;
   assert.equal(off.enabled, false);
-  assert.deepEqual(off.status, {active: false, ready: false, alpine: true, oci: false, probe: null, modules: [], fallback: []});
+  assert.deepEqual(off.status, {choices:off.status.choices, active: false, ready: false, alpine: true, oci: false, probe: null, modules: [], fallback: []});
   assert.equal((await r('root/chroot', 'POST', {enabled: true})).status, 409, 'needs root first');
   await r('root', 'POST', {enabled: true});
+  await r('root/chroot', 'POST', {settings:{selected:['jellyfin','qbittorrent','sonarr','mongodb']}});
   const on = (await r('root/chroot', 'POST', {enabled: true})).data.features.chroot;
   assert.equal(on.enabled, true); assert.equal(on.last.ok, true);
   assert.equal(on.status.active, true);
@@ -143,7 +144,7 @@ test('the mock status has the same fields as RootChroot.status on the phone', ()
   const phone = [...status.matchAll(/\.put\("(\w+)"/g)].map(m => m[1]);
   const {ROOT_MOCK} = require('./dashboard-mock/fixtures.cjs');
   const ours = ROOT_MOCK.chroot.status({root: {enabled: true, granted: true}}, {enabled: true});
-  for (const key of ['active', 'ready', 'alpine', 'oci', 'probe', 'modules', 'fallback']) {
+  for (const key of ['active', 'ready', 'alpine', 'oci', 'choices', 'probe', 'modules', 'fallback']) {
     assert.ok(phone.includes(key), `phone sends ${key}`);
     assert.ok(key in ours, `mock sends ${key}`);
   }
@@ -181,6 +182,7 @@ test('the OCI opt-in renders in every language and posts only its own setting', 
 test('mock: the OCI setting is saved and a pulled image joins the chroot', async t => {
   const r = await mock(t);
   await r('root', 'POST', {enabled: true});
+  await r('root/chroot', 'POST', {settings:{selected:['jellyfin','qbittorrent','sonarr','mongodb']}});
   const on = (await r('root/chroot', 'POST', {enabled: true})).data.features.chroot;
   assert.equal(on.status.oci, false);
   assert.ok(!on.status.modules.includes('mongodb-server'), 'images stay on proot by default');
@@ -212,5 +214,33 @@ test('the launcher asset is shipped and Alpine routes only module daemons throug
   assert.ok(!deploys.includes('daemonCommand'), 'deployments stay on proot');
   for (const f of ['Terminal.kt', 'NetworkTools.kt', 'SshAdmin.kt']) {
     assert.ok(!fs.readFileSync(`app/src/main/java/dev/homedroid/${f}`, 'utf8').includes('daemonCommand'), `${f} stays on proot`);
+  }
+});
+
+test('only explicitly selected modules enter chroot, even after enabling OCI', async t => {
+  const r = await mock(t);
+  await r('root', 'POST', {enabled:true});
+  const save = async settings => (await r('root/chroot','POST',{settings})).data.features.chroot;
+  const on = (await r('root/chroot','POST',{enabled:true})).data.features.chroot;
+  assert.deepEqual(on.status.modules, []);
+  assert.deepEqual((await save({selected:['mosquitto']})).status.modules, ['mosquitto']);
+  assert.deepEqual((await save({oci:true})).status.modules, ['mosquitto']);
+  assert.deepEqual((await save({selected:['mongodb']})).status.modules, ['mongodb-server']);
+  assert.deepEqual((await save({selected:[]})).status.modules, []);
+  for (const selected of [null, 'all', ['*'], [3], ['custom-test']])
+    assert.equal((await r('root/chroot','POST',{settings:{selected}})).status,400);
+});
+
+test('selection can be prepared while off and the checkbox posts exact module IDs', async () => {
+  const choices = [{id:'mosquitto',name:'MQTT <test>'},{id:'mongodb',name:'MongoDB',image:true}];
+  for (const locale of LOCALES) {
+    const p = rootPage(LANGS[locale], {status:ON({choices}, {enabled:false,settings:{selected:['mosquitto']}})});
+    await p.P.renderRoot();
+    const card = p.nodes['#rtFeatures'].innerHTML;
+    assert.match(card, /data-module="mosquitto" checked/);
+    assert.ok(card.includes('MQTT &lt;test&gt;'));
+    assert.match(card, /data-module="mongodb" [^>]*disabled/);
+    await p.CHG.rtChrootModule({dataset:{module:'mosquitto'},checked:false});
+    assert.deepEqual(plain(p.calls.at(-1)), ['root/chroot','POST',{settings:{selected:[]}}]);
   }
 });

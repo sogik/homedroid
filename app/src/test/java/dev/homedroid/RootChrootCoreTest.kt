@@ -1,5 +1,6 @@
 package dev.homedroid
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,47 @@ class RootChrootCoreTest {
     @Rule @JvmField val tmp = TemporaryFolder()
 
     private val launcher = "/data/user/0/dev.homedroid/files/run/chroot/launcher.sh"
+
+    @Test fun switchAndOciNeverSelectModulesImplicitly() {
+        val mqtt = listOf(RootChrootCore.Candidate("mosquitto", true))
+        val t3 = listOf(RootChrootCore.Candidate("t3code-server", false))
+        val legacy = JSONObject().put("oci", true)
+        assertFalse(RootChrootCore.policy(legacy).allows("mosquitto", mqtt))
+        assertFalse(RootChrootCore.policy(legacy).allows("t3code", t3))
+        val trial = RootChrootCore.settings(JSONObject("""{"selected":["mosquitto","mosquitto"]}"""), JSONObject())
+        assertEquals(1, trial.getJSONArray("selected").length())
+        val policy = RootChrootCore.policy(trial)
+        assertTrue(policy.allows("mosquitto", mqtt))
+        assertFalse(policy.allows("gentle-engram", listOf(RootChrootCore.Candidate("gentle-engram", true))))
+        val picked = RootChrootCore.settings(JSONObject("""{"selected":["t3code"]}"""), trial)
+        assertFalse(RootChrootCore.policy(picked).allows("t3code", t3))
+        val enabled = RootChrootCore.settings(legacy, picked)
+        val images = RootChrootCore.policy(enabled)
+        assertTrue(images.allows("t3code", t3))
+        assertFalse(images.allows("mongodb", listOf(RootChrootCore.Candidate("mongodb-server", false))))
+        assertFalse(images.allows("mosquitto", mqtt))
+        assertFalse(images.allows("t3code", t3 + RootChrootCore.Candidate("helper", true, fileBind = true)))
+        assertFalse(RootChrootCore.policy(RootChrootCore.settings(JSONObject("""{"selected":[]}"""), enabled)).allows("t3code", t3))
+    }
+
+    @Test fun filesOfAnEarlierRunGoBackBeforeTheChrootIsUsed() {
+        fun back(owed: Boolean = true, running: Boolean = false, first: Boolean = true, was: Boolean = false) =
+            RootChrootCore.returnsOwedFiles(owed, running, first, was)
+        assertTrue("an app update empties the selection: nobody else returns them", back())
+        assertTrue("the app died between saving a selection and moving the module", back(was = true))
+        assertTrue("switched on again after a failed switch-off", back(first = false))
+        assertFalse("later applies are routine", back(first = false, was = true))
+        assertFalse("a chroot daemon is using its files", back(running = true))
+        assertFalse(back(owed = false))
+    }
+
+    @Test fun malformedModuleSelectionFailsClosed() {
+        for (value in listOf("null", "true", "42", """["mosquitto",1]""", """["*"]""", """["custom-test"]""", """["../app"]""")) {
+            val invalid = JSONObject("""{"selected":$value}""")
+            assertTrue(RootChrootCore.policy(invalid).selected.isEmpty())
+            assertTrue(runCatching { RootChrootCore.settings(invalid, JSONObject()) }.exceptionOrNull() is RootCore.Invalid)
+        }
+    }
 
     @Test fun onlyAlpineOrOptedInImagesWithoutSysvipcAreEligible() {
         fun ok(name: String, alpine: Boolean, ipc: Boolean = false, oci: Boolean = false, shell: Boolean = true, shadowed: Boolean = false) =
