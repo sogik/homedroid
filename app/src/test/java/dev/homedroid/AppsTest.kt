@@ -564,4 +564,38 @@ class AppsTest {
         val stores = Apps.parse(file.readText()).flatMap { a -> a.services.mapNotNull { s -> s.linkStore?.let { a.id to it } } }
         assertEquals(listOf("t3code" to "@data/links"), stores)
     }
+
+    private fun ownerOnly(f: File) = f.canRead() && f.canWrite() && f.canExecute()
+
+    @Test fun aMountPointInsideAnotherBindIsCreatedReadable() {
+        val home = tmp.newFolder("mp", "home"); val t3 = tmp.newFolder("mp", "t3"); val other = tmp.newFolder("mp", "other")
+        Apps.prepareMountPoints(listOf(home.path to "/root", t3.path to "/root/.t3", other.path to "/opt/t3code"))
+        assertTrue(ownerOnly(File(home, ".t3")))
+        assertEquals(listOf(".t3"), home.list()!!.toList())
+        assertEquals(0, t3.list()!!.size)
+    }
+
+    @Test fun aMountPointProotLeftWithoutPermissionsCanBeBackedUpAgain() {
+        val home = tmp.newFolder("mp0", "home"); val t3 = tmp.newFolder("mp0", "t3")
+        val point = File(home, ".t3").apply { mkdirs(); setReadable(false, false); setWritable(false, false); setExecutable(false, false) }
+        Apps.prepareMountPoints(listOf(home.path to "/root", t3.path to "/root/.t3"))
+        assertTrue(ownerOnly(point))
+        AppArchive.write(listOf(AppArchive.Root("appdata", home)), java.io.ByteArrayOutputStream())
+    }
+
+    @Test fun mountPointsGoInTheInnermostBindAndOnlyOnWholePathNames() {
+        val root = tmp.newFolder("mp1", "root"); val inner = tmp.newFolder("mp1", "inner")
+        val deep = tmp.newFolder("mp1", "deep"); val similar = tmp.newFolder("mp1", "similar")
+        Apps.prepareMountPoints(listOf(deep.path to "/data/inner/a/b", root.path to "/data", inner.path to "/data/inner", similar.path to "/data2"))
+        assertTrue(File(inner, "a/b").isDirectory)
+        assertEquals(listOf("inner"), root.list()!!.toList())
+        assertEquals(0, File(root, "inner").list()!!.size)
+    }
+
+    @Test fun aMountPointBehindALinkIsLeftAlone() {
+        val home = tmp.newFolder("mp2", "home"); val t3 = tmp.newFolder("mp2", "t3"); val outside = tmp.newFolder("mp2", "outside")
+        java.nio.file.Files.createSymbolicLink(File(home, "link").toPath(), outside.toPath())
+        Apps.prepareMountPoints(listOf(home.path to "/root", t3.path to "/root/link/x"))
+        assertEquals(0, outside.list()!!.size)
+    }
 }

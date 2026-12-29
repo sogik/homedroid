@@ -375,6 +375,27 @@ class Apps(ctx: Context, private val paths: Paths) {
             return File(dataDir, name.removePrefix("@data/")).also { it.mkdirs() }.canonicalFile
         }
 
+        /**
+         * Creates the folder each of [binds] (host to guest) is mounted on when it lies inside another bind, as
+         * /root/.t3 does in /root. Left to itself proot makes it with no permissions at all, and it stays in the
+         * module's data, where a backup can't read it. One that proot already made gets its owner's permissions back.
+         * The guest can write there, so a mount point reached through a link is left alone.
+         */
+        fun prepareMountPoints(binds: List<Pair<String, String>>) {
+            for ((_, guest) in binds) {
+                val (host, over) = binds.filter { guest.startsWith(it.second.trimEnd('/') + "/") }
+                    .maxByOrNull { it.second.length } ?: continue
+                val base = File(host).canonicalFile
+                val point = File(base, guest.removePrefix(over.trimEnd('/') + "/"))
+                if (point.canonicalFile != point.absoluteFile) continue
+                point.mkdirs()
+                if (!point.isDirectory) continue
+                if (!point.canRead()) point.setReadable(true, true)
+                if (!point.canWrite()) point.setWritable(true, true)
+                if (!point.canExecute()) point.setExecutable(true, true)
+            }
+        }
+
         /** What proot's own environment needs to use [store]. */
         fun linkStoreEnv(store: File?): Map<String, String> = store?.let { mapOf("PROOT_L2S_DIR" to it.path) }.orEmpty()
 
