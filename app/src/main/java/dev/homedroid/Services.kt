@@ -43,6 +43,7 @@ object Services {
             File(path).mkdirs()
             path to guest
         }
+        Apps.prepareMountPoints(binds)
         val linkStore = Apps.linkStore(apps.dataDir(app), svc)
         val usesStorage = svc.binds.any { it.first == "@storage" }
         val baseEnv = image?.env ?: Alpine.BASE_ENV
