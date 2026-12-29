@@ -145,24 +145,33 @@ class RootChrootCoreTest {
     }
 
     @Test fun moduleFoldersAreAlsoAtTheirOwnPathForProotsLinks() {
-        val data = "/data/data/p/files/appdata/t3code"
-        val rootfs = "$data/images/server"
+        val files = "/data/data/p/files"
+        val data = "$files/appdata/t3code"
+        val rootfs = "$files/images/t3code/server"
+        // T3 Code's binds, as Services builds them.
+        val spec = listOf(
+            "$data/home" to "/root", "$rootfs/root" to "/mnt/image-root", "$data/t3" to "/root/.t3", "$data/runtime" to "/opt/t3code",
+            "$data/storage" to "/srv/projects", "$data/links" to "$data/links",
+        )
         val binds = RootChrootCore.binds(
             systemDirs = listOf("/proc", "/sys"), androidDirs = emptyList(), linkerConfig = null, libDir = "",
-            volumeRoots = listOf("/storage/emulated/0"),
-            specBinds = listOf("$data/t3" to "/root/.t3", "$data/home" to "/root", "$data/links" to "$data/links"),
-            disksDir = "/data/data/p/files/disks",
+            volumeRoots = listOf("/storage/emulated/0"), specBinds = spec, disksDir = "$files/disks",
         )
         fun aliases(vararg hosts: String) = RootChrootCore.hostAliases(binds, hosts.toList(), rootfs)
-        assertEquals(
-            listOf("$data/t3", "$data/home", "$data/home/deep"),
-            aliases("$data/home/deep", "$data/t3", "$data/home/", "$data/home").map { it.guest },
-        )
-        assertTrue("same path on both sides, never fatal", aliases("$data/t3").all { it.host == it.guest && !it.required })
-        assertEquals("already at their own path", emptyList<Any>(), aliases("$data/links", "/storage/emulated/0/Code", "/data/data/p/files/disks/usb"))
+        val own = aliases(*spec.map { it.first }.toTypedArray())
+        assertEquals(listOf("$data/home", "$data/t3", "$data/runtime", "$data/storage"), own.map { it.guest })
+        assertTrue("same path on both sides, never fatal", own.all { it.host == it.guest && !it.required })
+        // The launcher works through its options in order: the rootfs alias, the module's binds, then these.
+        val suffix = RootChrootCore.launchCommand("/su", launcher, "x", rootfs, "/root", listOf(rootfs), binds + own, listOf("true")).last()
+        val order = listOf("-a '$rootfs'", "-b '$data/t3' '/root/.t3'", "-o '$data/t3' '$data/t3'").map { suffix.indexOf(it) }
+        assertTrue("$order in $suffix", order.first() >= 0 && order == order.sorted() && order.toSet().size == 3)
+
+        assertEquals("parents first, once", listOf("$data/a", "$data/a/deep"), aliases("$data/a/deep", "$data/a/", "$data/a").map { it.guest })
+        assertEquals("already at their own path", emptyList<Any>(), aliases("$data/links", "$data/links/sub"))
+        assertEquals("an optional bind may have failed", listOf("/storage/emulated/0/Code"), aliases("/storage/emulated/0/Code").map { it.guest })
         assertEquals("the rootfs alias covers them", emptyList<Any>(), aliases("$rootfs/root", rootfs))
-        assertEquals("would hide the rootfs alias", emptyList<Any>(), aliases(data, "/"))
-        assertEquals("a similar name is another folder", listOf("$rootfs-old", "$data/links2"), aliases("$rootfs-old", "$data/links2").map { it.guest }.sortedByDescending { it.length })
+        assertEquals("would hide the rootfs", emptyList<Any>(), aliases(files, "$files/images/", "/", "relative"))
+        assertEquals("a similar name is another folder", listOf("$rootfs-old"), aliases("$rootfs-old").map { it.guest })
     }
 
     @Test fun bindsAddTheDisksFolderAndMountNestedPathsAfterTheirParent() {

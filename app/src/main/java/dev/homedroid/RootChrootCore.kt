@@ -229,14 +229,14 @@ object RootChrootCore {
      * The module's folders once more, each at its own path on the phone. proot's hard-link symlinks hold absolute host
      * paths also in the folders a module binds (`/root/.t3/key` points to `/data/data/<pkg>/files/appdata/...`), so
      * without these a file that proot could read is missing in the chroot. [hosts] are canonical, as proot recorded them.
-     * Left out: what [binds] already shows at its own path, and folders inside the rootfs or around it ([rootfs],
+     * Left out: what a required one of [binds] shows at its own path, and folders inside the rootfs or around it ([rootfs],
      * canonical), which its own alias covers or which would hide that alias. Optional: the launcher reports a missing one.
      */
     fun hostAliases(binds: List<Bind>, hosts: List<String>, rootfs: String): List<Bind> {
         fun within(path: String, dir: String) = path == dir || path.startsWith("$dir/")
-        val visible = binds.filter { it.host == it.guest }.map { normalized(it.guest) }
+        val visible = binds.filter { it.required && it.host == it.guest }.map { normalized(it.guest) }
         return hosts.map(::normalized).distinct()
-            .filter { h -> h.startsWith("/") && !within(h, rootfs) && !within(rootfs, h) && visible.none { within(h, it) } }
+            .filter { h -> h.startsWith("/") && h != "/" && !within(h, rootfs) && !within(rootfs, h) && visible.none { within(h, it) } }
             .sortedBy { it.count { c -> c == '/' } }
             .map { Bind(it, it, false) }
     }
