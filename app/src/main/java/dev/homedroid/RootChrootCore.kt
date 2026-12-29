@@ -242,6 +242,24 @@ object RootChrootCore {
     }
 
     /**
+     * An image module's own /tmp in the chroot, a folder of its rootfs ([rootfs], a host path), or null when one of its
+     * [binds] is already there. What proot left in the rootfs's /tmp belongs to the app's user, and programs that check
+     * who owns their folder in it (Claude Code, tmux) refuse to start as real root. Mounted before the module's binds,
+     * which may lie below /tmp. Being in the rootfs, it is given back to the app and deleted with it.
+     */
+    fun tmpBind(rootfs: String, binds: List<Bind>): Bind? =
+        if (binds.any { normalized(it.guest) == "/tmp" }) null else Bind("$rootfs/$TMP_DIR", "/tmp", false)
+    const val TMP_DIR = ".homedroid-chroot-tmp"
+
+    /**
+     * The daemons whose files have to be given back before [name] starts under proot: those of its module (one of
+     * [modules], each one's daemon names) in [owed]. A module that was turned off while it ran in the chroot had no
+     * successor then, so nothing was returned.
+     */
+    fun owedBefore(name: String, owed: Set<String>, modules: Collection<Collection<String>>): Set<String> =
+        if (name in owed) withSiblings(listOf(name), modules).intersect(owed) else emptySet()
+
+    /**
      * The rootfs's system Git configuration ([current], empty if there is none) with every repository trusted, or null
      * when it already says something about that. Git refuses a repository that belongs to another user; in the chroot
      * that is every one made under proot, where the app's user only looked like root.
@@ -269,7 +287,6 @@ object RootChrootCore {
         shmDir: String = "",
         mediaDev: Boolean = false,
         envBin: String = "/usr/bin/env",
-        tmpFromUid: Int? = null,
     ): List<String> {
         val q = RootCore::quote
         // --enter enters the app's mount namespace first (so a USB disk mounted there is visible) and always
@@ -278,7 +295,6 @@ object RootChrootCore {
         val suffix = buildList {
             add(q(rootfs)); add(q(workdir))
             if (shmDir.isNotEmpty()) { add("-d"); add(q(shmDir)) }
-            if (tmpFromUid != null) { add("-t"); add("$tmpFromUid") }
             add("-e"); add(q(envBin))
             if (mediaDev) add("-M")
             for (a in aliases) { add("-a"); add(q(a)) }

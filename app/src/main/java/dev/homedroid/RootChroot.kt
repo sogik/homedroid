@@ -2,6 +2,7 @@ package dev.homedroid
 
 import android.content.Context
 import android.os.Process
+import android.system.Os
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -135,7 +136,10 @@ object RootChroot : RootFeature {
         val launcher = ensureLauncher(ctx) ?: return null
         val visible = alpine.chrootBinds(rootfs, binds)
         val hosts = binds.map { File(it.first) }.filter { it.isDirectory }.map { f -> runCatching { f.canonicalPath }.getOrDefault(f.path) }
-        val chrootBinds = visible + RootChrootCore.hostAliases(visible, hosts, aliasesFor(rootfs).first())
+        // Alpine's /tmp stays as it is: modules under proot share it.
+        val tmp = if (rootfs == alpine.root) null else RootChrootCore.tmpBind(rootfs.path, visible)
+        tmp?.let { ownTmp(File(it.host)) }
+        val chrootBinds = listOfNotNull(tmp) + visible + RootChrootCore.hostAliases(visible, hosts, aliasesFor(rootfs).first())
         prepareMountPoints(rootfs, chrootBinds, aliasesFor(rootfs))
         trustGitRepos(rootfs)
         val su = RootCore.SU_PATHS.firstOrNull { File(it).exists() } ?: RootCore.SU_PATHS.first()
@@ -145,8 +149,6 @@ object RootChroot : RootFeature {
             shmDir = alpine.shmDir(rootfs).path,
             mediaDev = rootfs == alpine.root,
             envBin = RootfsCore.resolvedEnvBinary(rootfs) ?: "/usr/bin/env",
-            // Alpine's /tmp is shared with modules that stay under proot.
-            tmpFromUid = if (rootfs == alpine.root) null else Process.myUid(),
         )
     }
 
@@ -154,8 +156,15 @@ object RootChroot : RootFeature {
     private fun trustGitRepos(rootfs: File) {
         runCatching {
             val f = RootfsCore.resolve(rootfs, "/etc/gitconfig")
-            RootChrootCore.gitConfigTrustingRepos(if (f.exists()) f.readText() else "")?.let { f.writeText(it) }
+            val text = RootChrootCore.gitConfigTrustingRepos(if (f.exists()) f.readText() else "") ?: return
+            // Git stops with an error when it can't read this file, whatever user the module runs as.
+            if (writeDurably(f, text.toByteArray())) f.setReadable(true, false)
         }
+    }
+
+    /** Any user of the module may write in [dir], as in every /tmp. */
+    private fun ownTmp(dir: File) {
+        runCatching { if (dir.mkdir()) Os.chmod(dir.path, "1777".toInt(8)) }
     }
 
     private fun aliasesFor(rootfs: File): List<String> =
@@ -246,7 +255,28 @@ object RootChroot : RootFeature {
      */
     fun startHook(ctx: Context): (Spec) -> Boolean = { spec ->
         if (RootChrootCore.isChroot(spec.command)) released(ctx, spec) && enter(ctx, spec.name)
-        else !awaitsFiles(ctx, spec.name) && released(ctx, spec)
+        else !awaitsFiles(ctx, spec.name) && returned(ctx, spec.name) && released(ctx, spec)
+    }
+
+    /**
+     * Gives back what [name]'s module still has from the chroot (see [RootChrootCore.owedBefore]) before it starts under
+     * proot. Without root nothing can be returned, and it starts as it is.
+     */
+    private fun returned(ctx: Context, name: String): Boolean {
+        fun mine() = RootChrootCore.owedBefore(name, owedNames(ctx), Apps(ctx, Paths(ctx)).installed().map { it.serviceNames })
+        if (!owed(ctx).exists() || mine().isEmpty()) return true
+        val sh = session(ctx) ?: return true
+        // On its own thread, for the same reason as in [released].
+        val back = Thread({
+            runCatching {
+                synchronized(handbackLock) {
+                    val names = mine()
+                    if (names.isNotEmpty()) handBack(ctx, sh, names, emptyList())
+                }
+            }
+        }, "chroot-return").apply { isDaemon = true; start() }
+        back.join()
+        return true
     }
 
     private fun released(ctx: Context, spec: Spec): Boolean {

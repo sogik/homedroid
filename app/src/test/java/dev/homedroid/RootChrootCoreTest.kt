@@ -223,15 +223,15 @@ class RootChrootCoreTest {
     @Test fun theLaunchCommandCarriesThePrivateDevAndTheEnvToUse() {
         val cmd = RootChrootCore.launchCommand(
             "/su", launcher, "jf", "/rootfs", "/config", emptyList(), emptyList(), listOf("app"),
-            shmDir = "/files/shm/jf", mediaDev = true, envBin = "/bin/env", tmpFromUid = 10344,
+            shmDir = "/files/shm/jf", mediaDev = true, envBin = "/bin/env",
         )
         val suffix = cmd[5]
-        assertTrue(suffix, suffix.startsWith("'/rootfs' '/config' -d '/files/shm/jf' -t 10344 -e '/bin/env' -M -- "))
+        assertTrue(suffix, suffix.startsWith("'/rootfs' '/config' -d '/files/shm/jf' -e '/bin/env' -M -- "))
         assertTrue(RootChrootCore.isChroot(cmd))
         // No shm folder and no MediaCodec profile: no -d and no -M, but the env is always explicit.
         val plain = RootChrootCore.launchCommand("/su", launcher, "jf", "/rootfs", "/config", emptyList(), emptyList(), listOf("app"))
         assertTrue(plain[5], plain[5].startsWith("'/rootfs' '/config' -e '/usr/bin/env' -- "))
-        assertFalse(plain[5].contains(" -d ") || plain[5].contains(" -M ") || plain[5].contains(" -t "))
+        assertFalse(plain[5].contains(" -d ") || plain[5].contains(" -M "))
     }
 
     @Test fun stopAndSweepCommandsQuoteAndRejectBadNames() {
@@ -531,34 +531,20 @@ class RootChrootCoreTest {
     }
 
     /** Claude Code refuses to start when its folder in /tmp belongs to the app's user, as everything made under proot does. */
-    @Test fun rootTakesOverWhatTheAppLeftInTmp() {
-        val function = script.readText().substringAfter("\nown_tmp() {").substringBefore("\n}\n")
-        val uid = sh("-c", "id -u").second.trim()
-        fun own(root: File, id: String, rc: Int = 0) = sh(
-            "-c", "ROOT=\$1\nfail() { echo \"\$*\"; exit 111; }\nown_tmp() {$function\n}\nPATH=\$3:\$PATH\nown_tmp \"\$2\"", "sh", root.path, id,
-            tmp.newFolder().apply {
-                File(this, "chown").apply { writeText("#!/bin/sh\nprintf '%s\\n' \"\$@\"\nexit $rc\n"); setExecutable(true) }
-            }.path,
-        )
-        val root = tmp.newFolder("own-tmp")
-        val outside = File(tmp.newFolder("own-outside"), "secret").apply { writeText("x") }
-        assertEquals("a rootfs without /tmp", 0 to "", own(root, "10344"))
-        File(root, "tmp/claude-0/a b").mkdirs()
-        java.nio.file.Files.createSymbolicLink(File(root, "tmp/link").toPath(), outside.parentFile!!.toPath())
-        if (uid != "0") {
-            val (rc, out) = own(root, uid)
-            assertEquals(out, 0, rc)
-            assertEquals(listOf("-h", "0:0"), out.trim().lines().take(2))
-            assertEquals("links are not followed", setOf("claude-0", "claude-0/a b", "link").map { "$root/tmp/$it" }.toSet(), out.trim().lines().drop(2).toSet())
-            val failed = own(root, uid, rc = 1)
-            assertEquals("a file that can't be changed doesn't stop the module", 0, failed.first)
-            assertTrue(failed.second, failed.second.contains("still belong to the app"))
-        }
-        assertEquals("other users' files are left alone", 0 to "", own(root, "54321"))
-        for (bad in listOf("", "0", "1; id")) assertEquals(bad, RootChrootCore.SETUP_FAILED, own(root, bad).first)
-        val linked = tmp.newFolder("own-linked")
-        java.nio.file.Files.createSymbolicLink(File(linked, "tmp").toPath(), outside.parentFile!!.toPath())
-        assertEquals("/tmp itself is a link", 0 to "", own(linked, uid.takeIf { it != "0" } ?: "1"))
+    @Test fun anImageModuleGetsItsOwnTmp() {
+        val data = RootChrootCore.Bind("/f/appdata/x", "/tmp/x", true)
+        val tmp = RootChrootCore.tmpBind("/f/images/x-server", listOf(data))
+        assertEquals(RootChrootCore.Bind("/f/images/x-server/${RootChrootCore.TMP_DIR}", "/tmp", false), tmp)
+        assertNull("the module brings its own", RootChrootCore.tmpBind("/f/images/x-server", listOf(RootChrootCore.Bind("/f/appdata/x", "/tmp/", true))))
+    }
+
+    @Test fun aModuleTurnedOffInTheChrootGetsItsFilesBackBeforeProotRunsIt() {
+        val modules = listOf(listOf("api", "db"), listOf("t3code"))
+        assertEquals(setOf("t3code"), RootChrootCore.owedBefore("t3code", setOf("t3code", "api"), modules))
+        assertEquals("the whole module at once", setOf("api", "db"), RootChrootCore.owedBefore("api", setOf("api", "db", "t3code"), modules))
+        assertEquals("only what was in the chroot", setOf("api"), RootChrootCore.owedBefore("api", setOf("api"), modules))
+        assertEquals(emptySet<String>(), RootChrootCore.owedBefore("db", setOf("api"), modules))
+        assertEquals(emptySet<String>(), RootChrootCore.owedBefore("other", emptySet(), modules))
     }
 
     @Test fun gitTrustsReposMadeUnderProotUnlessTheUserDecidedOtherwise() {
@@ -566,7 +552,7 @@ class RootChrootCoreTest {
         assertEquals("[user]\n\tname = x\n[safe]\n\tdirectory = *\n", RootChrootCore.gitConfigTrustingRepos("[user]\n\tname = x"))
         val written = RootChrootCore.gitConfigTrustingRepos("[core]\n")!!
         assertNull("written once", RootChrootCore.gitConfigTrustingRepos(written))
-        assertNull(RootChrootCore.gitConfigTrustingRepos("[ Safe ]\n\tdirectory = /srv/one\n"))
+        assertNull(RootChrootCore.gitConfigTrustingRepos("[Safe] # mine\n\tdirectory = /srv/one\n"))
         assertNotNull("a comment decides nothing", RootChrootCore.gitConfigTrustingRepos("# [safe]\n"))
     }
 
