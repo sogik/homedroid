@@ -1665,8 +1665,8 @@ class Dashboard(private val ctx: Context) {
         if (r.query["size"] == "1") {
             val lib = roots.firstOrNull { it.name == "library" }
             return Response.json(JSONObject()
-                .put("bytes", AppArchive.size(roots.filter { it !== lib }))
-                .put("libraryBytes", lib?.let { AppArchive.size(listOf(it)) } ?: 0)
+                .put("bytes", RootChroot.sizeOf(ctx, roots.filter { it !== lib }))
+                .put("libraryBytes", lib?.let { RootChroot.sizeOf(ctx, listOf(it)) } ?: 0)
                 .put("sharedWith", jsonArray(apps.sharing(app).map { it.name })))
         }
         if (!cfg.isDisabled(app.id) || app.serviceNames.any { daemon(it) != null }) {
@@ -1674,6 +1674,17 @@ class Dashboard(private val ctx: Context) {
         }
         // A local job (restore, clear data) may be replacing these files.
         if (PausedApps.contains(app.id)) return Response.error(409, "${app.name} is busy on ${cluster.name}")
+        // It ran in the chroot: its files must be readable again before they are copied. An error here is a real
+        // answer for the other phone; once the stream has started it could only be cut short.
+        try {
+            PausedApps.during(listOf(app.id)) {
+                if (cfg.isDisabled(app.id)) RootChroot.recoverApps(ctx, listOf(app.id), app.serviceNames, includeAlpine = false, includeLibrary = library)
+            }
+        } catch (e: java.io.IOException) {
+            // Turning it on meanwhile was held back until now.
+            if (!cfg.isDisabled(app.id)) ServerService.reconcile(ctx)
+            return Response.error(500, e.message ?: "Could not read ${app.name}'s files")
+        }
         return Response(200, ByteArray(0), "application/octet-stream", stream = { out ->
             try {
                 PausedApps.during(listOf(app.id)) {

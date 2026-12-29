@@ -13490,7 +13490,7 @@ ROOT_UI['chroot'] = {
     en: {
       riskTitle: 'Experimental, and a security trade-off.',
       risk: 'In a chroot, modules run as real root (uid 0) instead of proot’s sandbox, with full access to the phone’s files and hardware. A buggy or compromised module can read or change anything. Turn this on only for modules you trust. proot stays the default: turning this off, or losing root, puts every module back on proot.',
-      scope: 'Only module processes switch. Your shell and terminal, installs and updates, deployments, network tools, pulled container images and modules that need System V IPC stay on proot. Modules restart once when you turn this on or off.',
+      scope: 'Only module processes switch. Your shell and terminal, installs and updates, deployments and network tools stay on proot, and so do modules that need System V IPC. Pulled container images stay on proot by default; the option below can run them in the chroot too. Modules restart once when you turn this on or off.',
       stActive: 'In use', stIdle: 'Not in use yet',
       running: 'Running in chroot', none: 'No module is running in chroot yet.',
       fellBack: 'Fell back to proot', retry: 'Try chroot again', retried: 'Trying chroot again',
@@ -13500,11 +13500,14 @@ ROOT_UI['chroot'] = {
       noAlpine: 'Install a module first: chroot uses its Alpine system.',
       linksOk: 'Files that proot made as hard links resolve inside the chroot.',
       owner: 'Files that chroot modules create belong to root. Turning this off hands them back to Homedroid so proot can use them again.',
+      ociLabel: 'Also run container images in the chroot',
+      ociHint: 'By default only the Alpine system is chrooted and pulled images stay on proot. Turn this on to run a module from an image that has its own shell and env in the chroot too. Images that mount a folder over the chroot path, or have no shell, stay on proot. Modules restart once when you change this.',
+      ociSaved: 'Image setting saved',
     },
     'pt-BR': {
       riskTitle: 'Experimental, e com riscos de segurança.',
       risk: 'No chroot, os módulos rodam como root de verdade (uid 0) em vez de no isolamento do proot, com acesso total aos arquivos e ao hardware do celular. Um módulo com defeito ou comprometido pode ler ou alterar qualquer coisa. Ligue só para módulos em que você confia. O proot continua sendo o padrão: desligar isto, ou perder o root, devolve todos os módulos ao proot.',
-      scope: 'Só os processos dos módulos mudam. O shell e o terminal, instalações e atualizações, implantações, ferramentas de rede, imagens de contêiner baixadas e módulos que precisam de System V IPC continuam no proot. Os módulos reiniciam uma vez ao ligar ou desligar.',
+      scope: 'Só os processos dos módulos mudam. O shell e o terminal, instalações e atualizações, implantações e ferramentas de rede continuam no proot, assim como os módulos que precisam de System V IPC. As imagens de contêiner baixadas ficam no proot por padrão; a opção abaixo pode rodá-las no chroot também. Os módulos reiniciam uma vez ao ligar ou desligar.',
       stActive: 'Em uso', stIdle: 'Ainda não está em uso',
       running: 'Rodando no chroot', none: 'Nenhum módulo está rodando no chroot ainda.',
       fellBack: 'Voltou para o proot', retry: 'Tentar o chroot de novo', retried: 'Tentando o chroot de novo',
@@ -13514,11 +13517,14 @@ ROOT_UI['chroot'] = {
       noAlpine: 'Instale um módulo primeiro: o chroot usa o sistema Alpine dele.',
       linksOk: 'Os arquivos que o proot criou como hard links são resolvidos dentro do chroot.',
       owner: 'Os arquivos criados pelos módulos no chroot pertencem ao root. Ao desligar, eles voltam para o Homedroid e o proot pode usá-los de novo.',
+      ociLabel: 'Rodar também imagens de contêiner no chroot',
+      ociHint: 'Por padrão só o sistema Alpine vai para o chroot e as imagens baixadas ficam no proot. Ligue para rodar no chroot também um módulo cuja imagem tem shell e env próprios. Imagens que montam uma pasta sobre o caminho do chroot, ou que não têm shell, continuam no proot. Os módulos reiniciam uma vez ao mudar isto.',
+      ociSaved: 'Ajuste de imagem salvo',
     },
     ar: {
       riskTitle: 'تجريبي، وفيه مقايضة أمنية.',
       risk: 'في chroot تعمل الوحدات بصلاحية الروت الحقيقية (uid 0) بدل عزل proot، مع وصول كامل إلى ملفات الهاتف وعتاده. قد تقرأ وحدة معطوبة أو مخترقة أي شيء أو تغيّره. شغّله فقط للوحدات التي تثق بها. يبقى proot هو الافتراضي: إيقاف هذا أو فقدان الروت يعيد كل الوحدات إلى proot.',
-      scope: 'تتغيّر عمليات الوحدات فقط. يبقى الطرف والطرفية والتثبيت والتحديث وعمليات النشر وأدوات الشبكة وصور الحاويات المسحوبة والوحدات التي تحتاج System V IPC على proot. تُعاد الوحدات مرة واحدة عند التشغيل أو الإيقاف.',
+      scope: 'تتغيّر عمليات الوحدات فقط. يبقى الطرف والطرفية والتثبيت والتحديث وعمليات النشر وأدوات الشبكة على proot، وكذلك الوحدات التي تحتاج System V IPC. تبقى صور الحاويات المسحوبة على proot افتراضيًا؛ ويمكن للخيار أدناه تشغيلها في chroot أيضًا. تُعاد الوحدات مرة واحدة عند التشغيل أو الإيقاف.',
       stActive: 'قيد الاستخدام', stIdle: 'غير مستخدم بعد',
       running: 'تعمل في chroot', none: 'لا توجد وحدة تعمل في chroot بعد.',
       fellBack: 'عادت إلى proot', retry: 'جرّب chroot مجددًا', retried: 'جارٍ تجربة chroot مجددًا',
@@ -13528,11 +13534,14 @@ ROOT_UI['chroot'] = {
       noAlpine: 'ثبّت وحدة أولًا: يستخدم chroot نظام Alpine الخاص بها.',
       linksOk: 'الملفات التي أنشأها proot كروابط صلبة تُحلّ داخل chroot.',
       owner: 'الملفات التي تنشئها وحدات chroot تعود ملكيتها إلى الروت. عند الإيقاف تُسلَّم إلى Homedroid ليستخدمها proot من جديد.',
+      ociLabel: 'تشغيل صور الحاويات في chroot أيضًا',
+      ociHint: 'افتراضيًا ينتقل نظام Alpine وحده إلى chroot وتبقى الصور المسحوبة على proot. شغّل هذا الخيار لتشغيل وحدة من صورة تملك طرفًا وenv خاصين في chroot أيضًا. تبقى الصور التي تُركّب مجلدًا فوق مسار chroot أو التي ليس فيها طرف على proot. تُعاد الوحدات مرة واحدة عند تغيير هذا.',
+      ociSaved: 'حُفظ إعداد الصورة',
     },
     ru: {
       riskTitle: 'Экспериментально, и это компромисс с безопасностью.',
       risk: 'В chroot модули работают от настоящего root (uid 0), а не в песочнице proot, с полным доступом к файлам и оборудованию телефона. Неисправный или взломанный модуль может прочитать или изменить что угодно. Включайте только для модулей, которым доверяете. По умолчанию остаётся proot: выключение или потеря root возвращает все модули на proot.',
-      scope: 'Переключаются только процессы модулей. Оболочка и терминал, установка и обновление, развёртывания, сетевые инструменты, загруженные образы контейнеров и модули, которым нужен System V IPC, остаются на proot. При включении и выключении модули перезапускаются один раз.',
+      scope: 'Переключаются только процессы модулей. Оболочка и терминал, установка и обновление, развёртывания и сетевые инструменты остаются на proot, как и модули, которым нужен System V IPC. Загруженные образы контейнеров по умолчанию остаются на proot; параметр ниже позволяет запускать их в chroot тоже. При включении и выключении модули перезапускаются один раз.',
       stActive: 'Используется', stIdle: 'Пока не используется',
       running: 'Работают в chroot', none: 'Пока ни один модуль не работает в chroot.',
       fellBack: 'Вернулись на proot', retry: 'Повторить chroot', retried: 'Повторная попытка chroot',
@@ -13542,11 +13551,14 @@ ROOT_UI['chroot'] = {
       noAlpine: 'Сначала установите модуль: chroot использует его систему Alpine.',
       linksOk: 'Файлы, созданные proot как жёсткие ссылки, разрешаются внутри chroot.',
       owner: 'Файлы, созданные модулями в chroot, принадлежат root. При выключении они возвращаются Homedroid, и proot снова может их использовать.',
+      ociLabel: 'Запускать в chroot и образы контейнеров',
+      ociHint: 'По умолчанию в chroot работает только система Alpine, а загруженные образы остаются на proot. Включите, чтобы модуль из образа со своей оболочкой и env тоже работал в chroot. Образы, монтирующие папку поверх пути chroot или не имеющие оболочки, остаются на proot. При изменении модули перезапускаются один раз.',
+      ociSaved: 'Настройка образов сохранена',
     },
     de: {
       riskTitle: 'Experimentell und mit Sicherheitsabwägungen verbunden.',
       risk: 'In einem chroot laufen Module als echter Root-Benutzer (UID 0) statt in der Sandbox von proot. Sie erhalten dadurch vollen Zugriff auf Dateien und Hardware des Handys. Ein fehlerhaftes oder kompromittiertes Modul kann alles lesen oder verändern. Aktiviere diese Funktion nur für Module, denen du vertraust. proot bleibt der Standard: Wenn du diese Funktion ausschaltest oder Root-Zugriff verloren geht, werden alle Module wieder mit proot ausgeführt.',
-      scope: 'Nur die Modulprozesse wechseln. Deine Shell und dein Terminal, Installationen und Updates, Deployments, Netzwerkwerkzeuge, heruntergeladene Container-Images sowie Module, die System-V-IPC benötigen, bleiben bei proot. Beim Ein- oder Ausschalten werden die Module einmal neu gestartet.',
+      scope: 'Nur die Modulprozesse wechseln. Deine Shell und dein Terminal, Installationen und Updates, Deployments und Netzwerkwerkzeuge bleiben bei proot, ebenso Module, die System-V-IPC benötigen. Heruntergeladene Container-Images bleiben standardmäßig bei proot; die Option unten kann sie ebenfalls im chroot ausführen. Beim Ein- oder Ausschalten werden die Module einmal neu gestartet.',
       stActive: 'Wird verwendet', stIdle: 'Noch nicht verwendet',
       running: 'Läuft in chroot', none: 'Noch kein Modul läuft in chroot.',
       fellBack: 'Auf proot zurückgefallen', retry: 'chroot erneut versuchen', retried: 'chroot wird erneut versucht',
@@ -13556,6 +13568,9 @@ ROOT_UI['chroot'] = {
       noAlpine: 'Installiere zuerst ein Modul: chroot verwendet dessen Alpine-System.',
       linksOk: 'Dateien, die proot als Hardlinks angelegt hat, lassen sich innerhalb von chroot auflösen.',
       owner: 'Dateien, die chroot-Module erstellen, gehören Root. Wenn du diese Funktion ausschaltest, werden sie wieder an Homedroid übergeben, damit proot sie erneut verwenden kann.',
+      ociLabel: 'Auch Container-Images im chroot ausführen',
+      ociHint: 'Standardmäßig läuft nur das Alpine-System im chroot, heruntergeladene Images bleiben bei proot. Schalte dies ein, damit ein Modul aus einem Image mit eigener Shell und eigenem env ebenfalls im chroot läuft. Images, die einen Ordner über den chroot-Pfad legen, oder ohne Shell bleiben bei proot. Beim Ändern werden die Module einmal neu gestartet.',
+      ociSaved: 'Image-Einstellung gespeichert',
     },
   },
   body(f, c) {
@@ -13574,6 +13589,8 @@ ROOT_UI['chroot'] = {
       out.push(notice('warn', `<b>${esc(c.fellBack)}</b><ul style="margin:4px 0 0;padding-inline-start:18px">${fallback.map(x => `<li>${names([x.name])}: ${why(x)}</li>`).join('')}</ul>`));
       out.push(`<div class="row" style="gap:8px"><button class="btn sm" data-act="rtChrootRetry">${esc(c.retry)}</button></div>`);
     }
+    const oci = !!(st.oci ?? f.settings?.oci);
+    out.push(`<label class="check"><input type="checkbox" data-change="rtChrootOci" ${oci ? 'checked' : ''}> <span>${esc(c.ociLabel)}<br><span class="hint">${esc(c.ociHint)}</span></span></label>`);
     out.push(`<div class="hint">${esc(c.owner)}</div>`);
     return out.join('');
   },
@@ -13581,6 +13598,8 @@ ROOT_UI['chroot'] = {
 Object.assign(ACT, {
   async rtChrootRetry() { await rtPost('root/chroot/retry', {}, ROOT_UI.chroot.copy[rtLocale].retried); },
 });
+/** The opt-in for pulled images: saved on its own, so it can't change the feature switch. A click action would undo the tick. */
+CHG.rtChrootOci = async el => { await rtPost('root/chroot', {settings: {oci: !!el.checked}}, ROOT_UI.chroot.copy[rtLocale].ociSaved); };
 // ---- End root feature: chroot ----
 
 registerPage('root', renderRoot, 3000);

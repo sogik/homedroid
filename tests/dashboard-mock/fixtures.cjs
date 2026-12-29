@@ -1003,13 +1003,24 @@ ROOT_MOCK.reboot = {
 // "sonarr" has fallen back (it exited right away three times) until the page asks to retry; a module that needs
 // System V IPC is never listed because it stays on proot.
 ROOT_MOCK['chroot'] = {
+  /** Same rule as RootChrootCore.settings: only `oci`, and only a boolean. */
+  settings(posted, current) {
+    const next = {...current};
+    if ('oci' in posted) {
+      if (typeof posted.oci !== 'boolean') throw Object.assign(new Error('"oci" must be true or false'), {code: 400, slug: 'invalid'});
+      next.oci = posted.oci;
+    }
+    return next;
+  },
   status(p, f) {
     const on = f.enabled && p.root.enabled && p.root.granted;
+    // With the OCI opt-in on, a module pulled from an image runs in the chroot too (the mock's mongodb-server).
+    const oci = !!(f.settings && f.settings.oci);
     const fallback = on && !f.retried ? [{name: 'sonarr', code: 'exited', exit: 127}] : [];
     return {
-      active: !!on, ready: !!on, alpine: true,
+      active: !!on, ready: !!on, alpine: true, oci,
       probe: on ? {ok: true, failed: null, links: 'ok'} : null,
-      modules: on ? ['jellyfin', 'qbittorrent', ...(f.retried ? ['sonarr'] : [])] : [],
+      modules: on ? ['jellyfin', 'qbittorrent', ...(oci ? ['mongodb-server'] : []), ...(f.retried ? ['sonarr'] : [])] : [],
       fallback,
     };
   },

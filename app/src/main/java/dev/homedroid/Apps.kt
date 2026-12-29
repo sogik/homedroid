@@ -117,6 +117,17 @@ class AppDef(
         else -> listOf(id)
     }
 
+    /** The [serviceNames] whose processes run in the Alpine rootfs rather than in one of [images]. */
+    val alpineServiceNames get() =
+        if (services.isNotEmpty()) services.filter { it.image == null }.map { "$id-${it.name}" } else serviceNames
+
+    /**
+     * Folders in Alpine that hold just this app's programs and that it may write to while it runs (Home Assistant installs
+     * packages into its venv, Python leaves `__pycache__`). Installs and uninstalls replace or delete them.
+     */
+    val programDirs: List<String> get() =
+        listOfNotNull(update.venv, update.file?.substringBeforeLast('/')).filter { it.startsWith("/opt/") }.distinct()
+
     /** Currently configured daemon names for UI state aggregation and log listing. */
     fun activeServiceNames(cfg: Config): List<String> = when (id) {
         EngramCloudCore.APP_ID -> EngramCloudCore.activeServiceNames(cfg.engramCloudEnabled)

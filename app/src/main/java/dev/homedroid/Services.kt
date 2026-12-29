@@ -18,7 +18,7 @@ object Services {
     /** One process of a multi-service app, in its image's rootfs or in Alpine. */
     private fun serviceSpec(
         app: AppDef, svc: ServiceDef, apps: Apps, alpine: Alpine, p: Paths, storageDir: String?,
-        procEnv: Map<String, String>, tailscaleProxy: Boolean = false,
+        procEnv: Map<String, String>, tailscaleProxy: Boolean, chroot: Boolean,
     ): Spec {
         val rootfs = svc.image?.let { apps.imageDir(app, it) } ?: alpine.root
         val image = svc.image?.let { ImageConfig.read(rootfs) }
@@ -53,6 +53,7 @@ object Services {
             workdir = svc.workdir?.takeIf { it.isNotEmpty() } ?: image?.workdir ?: "/root",
             baseEnv = baseEnv,
             sysvipc = svc.sysvipc,
+            chroot = chroot,
         )
         // Scratch/distroless images have no env: their variables travel through proot's own environment,
         // without the ones that would act on proot itself.
@@ -201,14 +202,24 @@ object Services {
                             add(Triple(app.id, app.run, appBinds to app.env))
                         }
                     }
+                    val chroot = RootChroot.wants(
+                        ctx, alpine.root,
+                        runs.map { (name, _, bindsAndEnv) -> RootChroot.Daemon(name, alpine.root, bindsAndEnv.first, EngramCloudCore.needsSysvipc(name)) },
+                    )
                     for ((name, runCmd, bindsAndEnv) in runs) {
                         val (binds, env) = bindsAndEnv
-                        add(Spec(name, waitFor(dir, alpine.daemonCommand(name, runCmd, env, binds, sysvipc = EngramCloudCore.needsSysvipc(name))), procEnv))
+                        add(Spec(name, waitFor(dir, alpine.daemonCommand(name, runCmd, env, binds, sysvipc = EngramCloudCore.needsSysvipc(name), chroot = chroot)), procEnv))
                     }
                 } else {
                     val tailscaleProxy = c.tailscaleEnabled && c.tailscaleProxy
                     if (app.id == T3CodeCore.APP_ID) T3Code.syncAgentToolsFiles(apps, app, c.t3CodeAgentToolsEnabled)
-                    for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv, tailscaleProxy))
+                    val chroot = RootChroot.wants(
+                        ctx, alpine.root,
+                        app.services.map { svc ->
+                            RootChroot.Daemon("${app.id}-${svc.name}", svc.image?.let { apps.imageDir(app, it) } ?: alpine.root, svc.binds, svc.sysvipc)
+                        },
+                    )
+                    for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv, tailscaleProxy, chroot))
                 }
             }
         }

@@ -1,5 +1,7 @@
 package dev.homedroid
 
+import org.json.JSONObject
+
 /**
  * Decisions and text for the experimental "chroot" root feature, free of Android so they can be tested.
  *
@@ -16,7 +18,10 @@ object RootChrootCore {
     const val DIR = "run/chroot"
     const val LAUNCHER_FILE = "launcher.sh"
     const val PROBE_DIR = "probe"
-    /** Present while the last probe passed; lets the next start use chroot at once instead of starting under proot first. */
+    /**
+     * Written when the last probe passed, holding the SHA-256 of the launcher it installed; lets the next start use chroot
+     * at once instead of starting under proot first. After an app update with another launcher it no longer counts.
+     */
     const val READY_FILE = "ready"
     /** Exists from the first chroot launch until every file is the app's again, so a handback cut short is finished later. */
     const val OWED_FILE = "files-owed"
@@ -59,21 +64,80 @@ object RootChrootCore {
     /** Launcher exit codes: the setup failed / the working directory is missing. Not exit codes of a module. */
     const val SETUP_FAILED = 111
     const val WORKDIR_FAILED = 112
+    /** The launcher's `--stop KILL` and `--gone`: a process of the daemon is still alive. */
+    const val STILL_RUNNING = 113
+    private const val STILL_RUNNING_PREFIX = "still running:"
 
     /** An exit sooner than this after the start is a failed launch rather than a module that ran and stopped. */
     const val FAST_EXIT_MS = 8_000L
     /** This many failed launches in a row make a daemon fall back to proot. */
     const val FALLBACK_AFTER = 3
 
+    /** Setting id (and the field in `apps.json`-independent settings JSON) that lets pulled OCI images use the chroot. */
+    const val SETTING_OCI = "oci"
+
+    /** Whether the user opted pulled OCI images (not just the Alpine rootfs) into the chroot. Off by default. */
+    fun ociEnabled(settings: JSONObject): Boolean = settings.optBoolean(SETTING_OCI, false)
+
+    /**
+     * Validates a settings POST and returns the settings to save: [current] with the posted keys applied.
+     * An `oci` value that isn't a boolean is rejected; unknown keys are left to the API layer.
+     */
+    fun settings(posted: JSONObject, current: JSONObject): JSONObject {
+        val next = JSONObject(current.toString())
+        if (posted.has(SETTING_OCI)) {
+            val value = posted.opt(SETTING_OCI)
+            if (value !is Boolean) throw RootCore.Invalid("invalid", "\"oci\" must be true or false")
+            next.put(SETTING_OCI, value)
+        }
+        return next
+    }
+
+    /** Two paths compared as folders: a trailing `/` is dropped unless the path is the root itself. */
+    private fun normalized(path: String) = if (path.length > 1) path.trimEnd('/') else path
+
+    /**
+     * Whether a module bind covers the rootfs's own alias path (or binds over `/`). Images such as Immich,
+     * Node-RED or Fireshare bind a folder at `/data`, which would hide `/data/data/<pkg>/files/alpine` where
+     * proot's hard-link symlinks point: inside such an image the chroot would find no rootfs at all.
+     */
+    fun isAliasShadowed(aliases: List<String>, binds: List<Pair<String, String>>): Boolean {
+        val guests = binds.map { normalized(it.second) }
+        return aliases.any { raw ->
+            val alias = normalized(raw)
+            guests.any { g -> g == "/" || alias == g || alias.startsWith("$g/") }
+        }
+    }
+
     private val NAME = Regex("[A-Za-z0-9._-]{1,80}")
 
     fun validName(name: String) = NAME.matches(name)
 
+    /** What decides whether one daemon can run in the chroot. */
+    data class Candidate(
+        val name: String,
+        val alpineRootfs: Boolean,
+        val sysvipc: Boolean = false,
+        val hasShellAndEnv: Boolean = true,
+        val aliasShadowed: Boolean = false,
+    )
+
     /**
-     * Whether a daemon may run in the chroot: only in the Alpine rootfs (pulled OCI images stay on proot
-     * for now) and never with System V IPC, which the kernel lacks and proot emulates.
+     * Whether a daemon may run in the chroot. The Alpine rootfs always may (no System V IPC, which the kernel lacks
+     * and proot emulates). A pulled OCI image only when the user opted in, it has a real `/bin/sh` and `env`, and no
+     * module bind shadows the rootfs's own path. User containers (`custom-`) never do.
      */
-    fun eligible(alpineRootfs: Boolean, sysvipc: Boolean, name: String) = alpineRootfs && !sysvipc && validName(name)
+    fun eligible(d: Candidate, ociEnabled: Boolean = false): Boolean {
+        if (d.sysvipc || !validName(d.name) || d.name.startsWith("custom-")) return false
+        return d.alpineRootfs || (ociEnabled && d.hasShellAndEnv && !d.aliasShadowed)
+    }
+
+    /**
+     * Whether a module, given all its daemons, runs in the chroot. They share a rootfs or data folders, so they are
+     * all in it or all under proot: one that can't enter (Immich's PostgreSQL, Fireshare's API) keeps the rest out.
+     */
+    fun eligible(module: List<Candidate>, ociEnabled: Boolean): Boolean =
+        module.isNotEmpty() && module.all { eligible(it, ociEnabled) }
 
     /** Whether [command] runs the chroot launcher. */
     fun isChroot(command: List<String>) = command.any { it.contains(LAUNCHER_MARK) }
@@ -84,8 +148,10 @@ object RootChrootCore {
     /**
      * The folders a chroot daemon sees, the ones proot gets from [Alpine.command]: the system folders,
      * Android's own userland (so bionic programs run), the library dir at its real path (the linker picks
-     * its namespace from it), the storage volumes, and the module's own binds.
+     * its namespace from it), the storage volumes, the USB disks folder and the module's own binds.
      * Duplicates (same guest path) are dropped; the first wins, so the module's binds can't shadow /proc.
+     * The module's binds are added shallowest first, so a nested one (`/root/.t3`) is mounted after its parent
+     * (`/root`) and is not hidden by it.
      */
     fun binds(
         systemDirs: List<String>,
@@ -94,14 +160,17 @@ object RootChrootCore {
         libDir: String,
         volumeRoots: List<String>,
         specBinds: List<Pair<String, String>>,
+        disksDir: String? = null,
     ): List<Bind> {
         val all = buildList {
             for (d in systemDirs) add(Bind(d, d, true))
             for (d in androidDirs) add(Bind(d, d, false))
             if (linkerConfig != null) add(Bind(linkerConfig, linkerConfig, false))
-            add(Bind(libDir, libDir, false))
+            if (libDir.isNotEmpty()) add(Bind(libDir, libDir, false))
             for (v in volumeRoots) add(Bind(v, v, false))
-            for ((host, guest) in specBinds) add(Bind(host, guest, true))
+            if (disksDir != null) add(Bind(disksDir, disksDir, false))
+            // Stable sort: equal depth keeps the caller's order, and a parent always precedes its children.
+            for ((host, guest) in specBinds.sortedBy { it.second.count { c -> c == '/' } }) add(Bind(host, guest, true))
         }
         return all.distinctBy { it.guest }
     }
@@ -127,11 +196,19 @@ object RootChrootCore {
         aliases: List<String>,
         binds: List<Bind>,
         envAndArgv: List<String>,
+        shmDir: String = "",
+        mediaDev: Boolean = false,
+        envBin: String = "/usr/bin/env",
     ): List<String> {
         val q = RootCore::quote
-        val prefix = "exec unshare -m /system/bin/sh ${q(launcher)} ${q(name)}"
+        // --enter enters the app's mount namespace first (so a USB disk mounted there is visible) and always
+        // creates a fresh private one; WRAP puts $$ (the su client's pid) right after NAME, as its WATCH pid.
+        val prefix = "exec /system/bin/sh ${q(launcher)} --enter ${q(name)}"
         val suffix = buildList {
             add(q(rootfs)); add(q(workdir))
+            if (shmDir.isNotEmpty()) { add("-d"); add(q(shmDir)) }
+            add("-e"); add(q(envBin))
+            if (mediaDev) add("-M")
             for (a in aliases) { add("-a"); add(q(a)) }
             for (b in binds) { add(if (b.required) "-b" else "-o"); add(q(b.host)); add(q(b.guest)) }
             add("--")
@@ -151,12 +228,36 @@ object RootChrootCore {
     fun sweepCommand(launcher: String, signal: String, keep: Collection<String>): String =
         "/system/bin/sh ${RootCore.quote(launcher)} --sweep $signal ${keep.filter(::validName).joinToString(" ") { RootCore.quote(it) }}"
 
-    /** TERM, a grace period, then KILL, for the daemons in [names] (empty: every recorded daemon). */
+    /** Shell command that exits 0 only when no process of the daemons in [names] (empty: of any recorded one) is alive. */
+    fun goneCommand(launcher: String, names: Collection<String>): String =
+        "/system/bin/sh ${RootCore.quote(launcher)} --gone ${names.filter(::validName).joinToString(" ") { RootCore.quote(it) }}".trimEnd()
+
+    /**
+     * TERM, a grace period, then KILL, for the daemons in [names] (empty: every recorded daemon). Does nothing when
+     * they are already gone (or no launcher was ever installed), and exits non-zero ([STILL_RUNNING]) when one survived.
+     */
     fun stopAllCommand(launcher: String, names: Collection<String>, graceSeconds: Int = 3): String {
+        val gone = goneCommand(launcher, names)
         val (term, kill) = if (names.isEmpty()) sweepCommand(launcher, "TERM", emptyList()) to sweepCommand(launcher, "KILL", emptyList())
         else stopCommand(launcher, "TERM", names) to stopCommand(launcher, "KILL", names)
-        return "$term\nsleep $graceSeconds\n$kill"
+        return "if [ -f ${RootCore.quote(launcher)} ]; then\n$gone > /dev/null || { $term\nsleep $graceSeconds\n$kill\n$gone; }\nfi"
     }
+
+    /**
+     * Which of [names] still have a live process after [stopAllCommand] ended with [ok] and [output]: those `--gone`
+     * named, or all of them when it didn't say (a timeout). Unknown never counts as ended. Empty [names] asked about
+     * every recorded daemon: then it is just the ones named.
+     */
+    fun survivors(names: Collection<String>, ok: Boolean, output: String): Set<String> {
+        if (ok) return emptySet()
+        val line = output.lineSequence().lastOrNull { it.startsWith(STILL_RUNNING_PREFIX) }
+        val named = line?.removePrefix(STILL_RUNNING_PREFIX)?.trim()?.split(' ')?.toSet().orEmpty()
+        return if (names.isEmpty()) named else names.filter { it in named }.ifEmpty { names }.toSet()
+    }
+
+    /** [names] plus every other daemon of the [modules] (each one's daemon names) they belong to: these share files. */
+    fun withSiblings(names: Collection<String>, modules: Collection<Collection<String>>): Set<String> =
+        names.toSet() + modules.filter { m -> m.any { it in names } }.flatten()
 
     /**
      * The daemons in [stopped] that ran in the chroot and are about to start outside it: the files they wrote as
@@ -172,17 +273,100 @@ object RootChrootCore {
             aliases.joinToString(" ") { RootCore.quote(it) }
 
     /**
-     * Gives files a root daemon created back to the app. Only what is not owned by [uid] is touched, and `-xdev`
-     * keeps `find` inside the one filesystem, so nothing mounted into the folders (storage volumes) is followed.
+     * Gives files a root daemon created back to the app. Only entries whose owner or group is not [uid] are touched,
+     * and `-xdev` keeps `find` inside the one filesystem, so nothing mounted into the folders (storage volumes) is
+     * followed. A failed `chown` is never masked by a successful `chcon` (or by another folder): the script exits
+     * non-zero. Folders that do not exist are skipped instead of failing the whole run.
      * Needed because proot, running as the app, can't write files owned by root, and nor can the app delete them.
+     * Folders in [exclude] are left alone: data of a daemon still running in the chroot, which may have given its files
+     * to a user of its own (mosquitto, MariaDB) and would lose access to them.
      */
-    fun chownCommand(uid: Int, dirs: Collection<String>): String {
+    fun chownCommand(uid: Int, dirs: Collection<String>, exclude: Collection<String> = emptyList()): String {
+        if (dirs.isEmpty()) return "true"
         val roots = dirs.joinToString(" ") { RootCore.quote(it) }
-        // The context of the first folder is what the app's own files have (including its categories).
-        val first = dirs.firstOrNull() ?: return "true"
-        return "ctx=\$(ls -Zd ${RootCore.quote(first)} | cut -d' ' -f1)\n" +
-            "find $roots -xdev ! -user $uid -exec sh -c 'chown -h $uid:$uid \"\$@\"; [ -n \"\$0\" ] && chcon -h \"\$0\" \"\$@\"' \"\$ctx\" {} +"
+        val prune = if (exclude.isEmpty()) "" else
+            exclude.joinToString(" -o ", "\\( ", " \\) -prune -o ") { "-path ${RootCore.quote(globEscape(it))}" }
+        // The context of the first folder that exists is what the app's own files have (including its categories).
+        return "ctx=\$(for d in $roots; do [ -e \"\$d\" ] && { ls -Zd \"\$d\" | cut -d' ' -f1; break; }; done)\n" +
+            "fail=0\n" +
+            "for d in $roots; do\n" +
+            "  [ ! -e \"\$d\" ] && continue\n" +
+            "  find \"\$d\" -xdev $prune\\( ! -user $uid -o ! -group $uid \\) -exec sh -c 'rc=0; c=\"\$1\"; shift; " +
+            "chown -h $uid:$uid \"\$@\" || rc=1; [ -n \"\$c\" ] && [ \"\$c\" != \"?\" ] && { chcon -h \"\$c\" \"\$@\" || rc=1; }; exit \$rc' _ \"\$ctx\" {} + || fail=1\n" +
+            "done\n" +
+            "exit \$fail"
     }
+
+    /** [path] for `find -path`, which reads `*`, `?`, `[` and `\` as a pattern. */
+    private fun globEscape(path: String) = path.replace(Regex("""[\\*?\[]""")) { "\\${it.value}" }
+
+    /**
+     * Whether [candidateCanon] lives inside [rootCanon] on the phone's own storage. Used to keep a targeted recovery
+     * inside the app's files: a library on an external volume (`/storage/emulated/0`) must never be chowned as root
+     * by a module operation, and nor must one on a USB disk, which Homedroid mounts below its files at [disksCanon].
+     * (`find -xdev` doesn't help there: the walk would start on the disk.) All paths must already be canonical.
+     */
+    fun isInternalPath(rootCanon: String, candidateCanon: String, disksCanon: String): Boolean =
+        RootDisksCore.isUnder(candidateCanon, rootCanon.trimEnd('/')) &&
+            !RootDisksCore.isUnder(candidateCanon, disksCanon.trimEnd('/'))
+
+    /**
+     * Whether giving files back to the app as root covers the whole device: nothing still runs in the chroot and
+     * nothing is about to. Only then may the global `chownDirs` run: a global `chown` under a live sibling chroot
+     * daemon would take files it is still writing, and the operation would race the daemon's own writes.
+     */
+    fun isGlobalHandback(
+        leavingNames: Collection<String>,
+        liveChrootNames: Collection<String>,
+        starting: List<Spec>,
+    ): Boolean = liveChrootNames.none { it !in leavingNames } && starting.none { isChroot(it.command) }
+
+    /**
+     * The folders a root daemon may have written that an install, update, uninstall or backup is about to read,
+     * archive or delete: each app's data, each image's unpacked and shm folder, and (for an Alpine-wide operation)
+     * Alpine's own shm folder and rootfs. Deduplicated, in a stable order.
+     *
+     * [imageNames] are image ids (`"<app>-<image key>"`, as [Apps.imageDir] and [Alpine.shmDir] name them), NOT
+     * daemon/service names: an app's daemons and its images are unrelated, and a service name would name a folder
+     * that does not exist.
+     */
+    fun maintenanceDirs(
+        root: String,
+        appIds: Collection<String>,
+        imageNames: Collection<String>,
+        includeAlpine: Boolean = false,
+        extraDirs: Collection<String> = emptyList(),
+    ): List<String> {
+        val dirs = LinkedHashSet<String>()
+        for (id in appIds) dirs += "$root/appdata/$id"
+        for (image in imageNames) { dirs += "$root/images/$image"; dirs += "$root/shm/$image" }
+        for (dir in extraDirs) if (dir.isNotEmpty()) dirs += dir
+        if (includeAlpine) { dirs += "$root/shm/alpine"; dirs += "$root/alpine" }
+        return dirs.toList()
+    }
+
+    /**
+     * Names of the chroot daemons a change at [mountPoint] affects: one whose storage lives on it, or any of them
+     * when their command binds the USB disks folder that this disk is mounted into ([disksDir]).
+     */
+    fun affectedByDisk(
+        daemons: List<Spec>,
+        mountPoint: String,
+        storageDirsByService: Map<String, String?>,
+        disksDir: String?,
+    ): List<String> = daemons.filter { spec ->
+        isChroot(spec.command) && (
+            RootDisksCore.isUnder(storageDirsByService[spec.name], mountPoint) ||
+                (disksDir != null && spec.command.any { it.contains(disksDir) })
+            )
+    }.map { it.name }
+
+    /** Shell command that prints the disk usage of [dir] in KB, staying on its filesystem. */
+    fun duCommand(dir: String): String = "du -skx ${RootCore.quote(dir)}"
+
+    /** The KB in [duCommand]'s output, or null when it has none (messages about vanished files may come first). */
+    fun parseDu(output: String): Long? = output.lineSequence()
+        .mapNotNull { Regex("^(\\d+)\\s+/").find(it)?.groupValues?.get(1)?.toLongOrNull() }.lastOrNull()
 
     // ---- probe --------------------------------------------------------------------------------
 
