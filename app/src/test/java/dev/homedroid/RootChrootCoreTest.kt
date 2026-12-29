@@ -144,6 +144,27 @@ class RootChrootCoreTest {
         assertTrue(binds.any { it.guest.startsWith("/data/app/~~x==") })
     }
 
+    @Test fun moduleFoldersAreAlsoAtTheirOwnPathForProotsLinks() {
+        val data = "/data/data/p/files/appdata/t3code"
+        val rootfs = "$data/images/server"
+        val binds = RootChrootCore.binds(
+            systemDirs = listOf("/proc", "/sys"), androidDirs = emptyList(), linkerConfig = null, libDir = "",
+            volumeRoots = listOf("/storage/emulated/0"),
+            specBinds = listOf("$data/t3" to "/root/.t3", "$data/home" to "/root", "$data/links" to "$data/links"),
+            disksDir = "/data/data/p/files/disks",
+        )
+        fun aliases(vararg hosts: String) = RootChrootCore.hostAliases(binds, hosts.toList(), rootfs)
+        assertEquals(
+            listOf("$data/t3", "$data/home", "$data/home/deep"),
+            aliases("$data/home/deep", "$data/t3", "$data/home/", "$data/home").map { it.guest },
+        )
+        assertTrue("same path on both sides, never fatal", aliases("$data/t3").all { it.host == it.guest && !it.required })
+        assertEquals("already at their own path", emptyList<Any>(), aliases("$data/links", "/storage/emulated/0/Code", "/data/data/p/files/disks/usb"))
+        assertEquals("the rootfs alias covers them", emptyList<Any>(), aliases("$rootfs/root", rootfs))
+        assertEquals("would hide the rootfs alias", emptyList<Any>(), aliases(data, "/"))
+        assertEquals("a similar name is another folder", listOf("$rootfs-old", "$data/links2"), aliases("$rootfs-old", "$data/links2").map { it.guest }.sortedByDescending { it.length })
+    }
+
     @Test fun bindsAddTheDisksFolderAndMountNestedPathsAfterTheirParent() {
         val binds = RootChrootCore.binds(
             systemDirs = listOf("/proc", "/sys"),

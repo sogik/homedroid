@@ -133,7 +133,9 @@ object RootChroot : RootFeature {
         binds: List<Pair<String, String>>, workdir: String, baseEnv: Map<String, String>,
     ): List<String>? {
         val launcher = ensureLauncher(ctx) ?: return null
-        val chrootBinds = alpine.chrootBinds(rootfs, binds)
+        val visible = alpine.chrootBinds(rootfs, binds)
+        val hosts = binds.map { File(it.first) }.filter { it.isDirectory }.map { f -> runCatching { f.canonicalPath }.getOrDefault(f.path) }
+        val chrootBinds = visible + RootChrootCore.hostAliases(visible, hosts, aliasesFor(rootfs).first())
         prepareMountPoints(rootfs, chrootBinds, aliasesFor(rootfs))
         val su = RootCore.SU_PATHS.firstOrNull { File(it).exists() } ?: RootCore.SU_PATHS.first()
         return RootChrootCore.launchCommand(
