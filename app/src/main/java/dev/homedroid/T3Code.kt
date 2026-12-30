@@ -367,7 +367,9 @@ object T3Code {
         if (!runtimeInstalled(apps, app)) {
             return cache.get().status.copy(error = "T3 Code is still downloading its runtime; try again in a moment")
         }
-        val cmd = buildCommand(alpine, apps, app, T3CodeCore.connectPublishOnlyLinkCommand())
+        val argv = T3CodeCore.connectPublishOnlyLinkCommand()
+        val cmd = cliTarget(apps, app)?.let { alpine.joinCommand(it.daemon, it.rootfs, argv, it.env, it.workdir) }
+            ?: buildCommand(alpine, apps, app, argv)
             ?: return cache.get().status.copy(error = "T3 Code rootfs not installed")
         return startPublishOnlyProcess(
             startProcess = {
@@ -761,6 +763,16 @@ object T3Code {
         )
     }
 
+    private class CliTarget(val daemon: String, val rootfs: File, val env: Map<String, String>, val workdir: String)
+
+    /** Where the CLI runs when the server is in the chroot: beside it. The server's files (secrets) are root's then, and proot can't read them. */
+    private fun cliTarget(apps: Apps, app: AppDef): CliTarget? {
+        val svc = app.services.firstOrNull() ?: return null
+        val rootfs = apps.imageDir(app, svc.image ?: return null)
+        val image = ImageConfig.read(rootfs)
+        return CliTarget("${app.id}-${svc.name}", rootfs, (image?.env ?: Alpine.BASE_ENV) + svc.env, image?.workdir ?: "/root")
+    }
+
     /** The same proot environment as the running server: both work on the same files. */
     private fun processEnv(alpine: Alpine, apps: Apps, app: AppDef): Map<String, String> =
         alpine.processEnv() + Apps.linkStoreEnv(app.services.firstOrNull()?.let { Apps.linkStore(apps.dataDir(app), it) })
@@ -772,6 +784,12 @@ object T3Code {
         argv: List<String>,
         timeoutSec: Long,
     ): ExecResult {
+        // Not the agent tools: apt takes minutes, which would hold up every other root command.
+        if (argv.firstOrNull() == T3CodeCore.T3_BIN) {
+            cliTarget(apps, app)?.let { alpine.joinDaemon(it.daemon, it.rootfs, argv, it.env, it.workdir, timeoutSec) }?.let { (rc, out, err) ->
+                return if (rc == RootCore.TIMEOUT_CODE) ExecResult(-1, null, "Timed out waiting for T3 Code CLI") else ExecResult(rc, out, err)
+            }
+        }
         val cmd = buildCommand(alpine, apps, app, argv)
             ?: return ExecResult(-1, null, "T3 Code rootfs not installed")
         return try {

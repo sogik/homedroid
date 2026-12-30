@@ -308,6 +308,33 @@ object RootChrootCore {
     /** `$0` is su, `$1` the launcher command up to the watch pid, `$2` the rest. `$$` becomes the su client's pid after `exec`. */
     const val WRAP = "exec \"\$0\" -c \"\$1 \$\$ \$2\""
 
+    /** Launcher call that runs [envAndArgv] beside the running chroot daemon [name]: what goes before and after the watch pid. */
+    private fun join(launcher: String, name: String, rootfs: String, workdir: String, envBin: String, envAndArgv: List<String>) =
+        "/system/bin/sh ${RootCore.quote(launcher)} --join ${RootCore.quote(name)}" to
+            (listOf(rootfs, workdir, envBin) + envAndArgv).joinToString(" ", transform = RootCore::quote)
+
+    /** argv for a [join] in a `su` of its own; it ends when this process does. */
+    fun joinCommand(su: String, launcher: String, name: String, rootfs: String, workdir: String, envBin: String, envAndArgv: List<String>): List<String> {
+        val (prefix, suffix) = join(launcher, name, rootfs, workdir, envBin, envAndArgv)
+        return listOf("/system/bin/sh", "-c", WRAP, su, "exec $prefix", suffix)
+    }
+
+    /** Script for the open root session that runs a [join] for at most [timeoutSec]; [splitOutput] reads what it prints. */
+    fun joinScript(launcher: String, name: String, rootfs: String, workdir: String, envBin: String, envAndArgv: List<String>, timeoutSec: Long): String {
+        val (prefix, suffix) = join(launcher, name, rootfs, workdir, envBin, envAndArgv)
+        // The session has one output stream, so stderr waits in a file only root can read.
+        return "umask 077; e=${RootCore.quote(launcher.substringBeforeLast('/') + "/join.err")}\n" +
+            "timeout -k 2 $timeoutSec $prefix 0 $suffix 2> \"\$e\"\nrc=\$?\n" +
+            "echo; echo $STDERR_MARK; cat \"\$e\"; rm -f \"\$e\"; exit \$rc"
+    }
+
+    /** stdout and stderr of a [joinScript]. */
+    fun splitOutput(output: String): Pair<String, String> {
+        val at = output.lastIndexOf("\n$STDERR_MARK")
+        return if (at < 0) "" to output else output.substring(0, at) to output.substring(at + 1 + STDERR_MARK.length).trimStart('\n')
+    }
+    private const val STDERR_MARK = "homedroid-chroot-stderr"
+
     /** Shell command that signals the daemons named [names] ([signal] is TERM or KILL). */
     fun stopCommand(launcher: String, signal: String, names: Collection<String>): String =
         "/system/bin/sh ${RootCore.quote(launcher)} --stop $signal ${names.filter(::validName).joinToString(" ") { RootCore.quote(it) }}"
