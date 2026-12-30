@@ -11,6 +11,7 @@ What changed in each Homedroid release, newest first. Each release also has full
 - Experimental chroot: backups, restores, updates, moves and uninstalls first get back files a module wrote as root. A USB disk is only unmounted once the modules using it have really stopped.
 - Experimental chroot: a module's services all run the same way, chroot or proot, and a module going back to proot waits until its old root processes have ended.
 - Experimental chroot: fix modules not finding files that proot had stored as links in their data folders, which kept T3 Code from starting there.
+- Experimental chroot: fix turning on T3 Code notifications failing with `SecretStoreReadError` when T3 Code runs there; Homedroid now runs its commands beside it.
 - Fix USB disks not mounting on phones where root and Homedroid see separate mounts (not tried with a physical disk).
 
 ## 2.1.1

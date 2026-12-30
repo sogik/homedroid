@@ -103,6 +103,12 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
         return command(argv, env, binds, rootfs, workdir, baseEnv, sysvipc)
     }
 
+    /** [RootChroot.join] and [RootChroot.joinCommand]: a command beside the daemon [name]; null when it doesn't run in the chroot. */
+    fun joinDaemon(name: String, rootfs: File, argv: List<String>, env: Map<String, String>, workdir: String, timeoutSec: Long) =
+        if (RootChroot.runs(name)) RootChroot.join(ctx, name, rootfs, argv, env, workdir, timeoutSec) else null
+    fun joinCommand(name: String, rootfs: File, argv: List<String>, env: Map<String, String>, workdir: String) =
+        if (RootChroot.runs(name)) RootChroot.joinCommand(ctx, name, rootfs, argv, env, workdir) else null
+
     /**
      * The folders a chroot daemon sees: what proot gets through -b in [command], for [rootfs]. `/dev` is not here: the
      * launcher gives every daemon a private tmpfs one (-d). Android's own userland, the linker config and the app's lib

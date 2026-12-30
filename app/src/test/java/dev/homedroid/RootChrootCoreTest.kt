@@ -555,6 +555,31 @@ class RootChrootCoreTest {
         assertEquals("exited", RootChrootCore.reasonCode(1))
     }
 
+    /** T3 Code's own command line tool under proot could not read the secrets its server writes as root. */
+    @Test fun aCommandRunsBesideTheRunningDaemon() {
+        val args = listOf("A=b c", "/opt/t3", "it's")
+        val tail = "'/r' '/root' '/usr/bin/env' 'A=b c' '/opt/t3' 'it'\\''s'"
+        assertEquals(
+            listOf("/system/bin/sh", "-c", RootChrootCore.WRAP, "/su", "exec /system/bin/sh '$launcher' --join 't3code-server'", tail),
+            RootChrootCore.joinCommand("/su", launcher, "t3code-server", "/r", "/root", "/usr/bin/env", args),
+        )
+        val script = RootChrootCore.joinScript(launcher, "t3code-server", "/r", "/root", "/usr/bin/env", args, 15)
+        assertTrue(script, script.contains("timeout -k 2 15 /system/bin/sh '$launcher' --join 't3code-server' 0 $tail 2>"))
+    }
+
+    @Test fun aJoinedCommandKeepsItsStatusAndBothOutputs() {
+        val box = tmp.newFolder("join")
+        val fake = File(box, "launcher.sh").apply { writeText("echo '{\"a\":1}'; echo \"\$8\" >&2; exit 7\n") }
+        val script = RootChrootCore.joinScript(fake.path, "x", "/r", "/root", "/usr/bin/env", listOf("CMD", "an error"), 5)
+            .replace("/system/bin/sh", "/bin/sh")
+        val p = ProcessBuilder("/bin/sh", "-c", script).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        assertEquals(7, p.waitFor())
+        assertEquals("{\"a\":1}\n" to "an error\n", RootChrootCore.splitOutput(out))
+        assertFalse(File(box, "join.err").exists())
+        assertEquals("" to "could not start", RootChrootCore.splitOutput("could not start"))
+    }
+
     // ---- the launcher script ----------------------------------------------------------------
 
     private val script = File("src/main/assets/chroot-launcher.sh")

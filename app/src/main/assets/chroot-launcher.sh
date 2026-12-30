@@ -7,6 +7,7 @@
 #
 #   enter:  launcher.sh --enter NAME WATCHPID ROOTFS WORKDIR ...   (re-runs `run` in a fresh namespace)
 #   run:    launcher.sh NAME WATCHPID ROOTFS WORKDIR [-d SHMDIR] [-M] [-e ENVBIN] [-a ALIAS]... [-b|-o HOST GUEST]... -- ENV... COMMAND...
+#   join:   launcher.sh --join NAME WATCHPID ROOTFS WORKDIR ENVBIN ENV... COMMAND...   (a command beside the running NAME)
 #   stop:   launcher.sh --stop SIGNAL NAME...
 #   sweep:  launcher.sh --sweep SIGNAL [KEEPNAME...]     (signals every daemon not named in KEEPNAME)
 #   gone:   launcher.sh --gone [NAME...]     (exit 113, naming them, while any of these daemons has a live process)
@@ -84,7 +85,31 @@ stop_name() {
     return 0
 }
 
+# What runs inside the rootfs: WORKDIR ENVBIN ENV... COMMAND...
+INNER='cd "$1" || exit 112; envb="$2"; shift 2; exec "$envb" -i "$@"'
+
 case $1 in
+--join)
+    # In the daemon's own namespace: the same folders and user, and a stop or hand-back of NAME ends it too.
+    [ $# -ge 7 ] || fail "bad arguments"
+    jname=$2
+    jwatch=$3
+    jroot=$4
+    jwork=$5
+    jenv=$6
+    shift 6
+    case $jname in '' | *[!A-Za-z0-9._-]*) fail "bad name" ;; esac
+    case $jwatch in '' | *[!0-9]*) fail "bad watch pid" ;; esac
+    jns=$(live_ns "$jname") || fail "$jname is not running"
+    read -r jpid _ < "$RUN/$jname.pid"
+    [ "$(ns_of "$jpid")" = "$jns" ] || fail "$jname is not running"
+    # Ends the command once the app's su client is gone (cancelled, or the app was killed). 0: the caller limits it.
+    [ "$jwatch" = 0 ] || (
+        while [ -e "/proc/$jwatch" ] && [ -e "/proc/$$" ]; do sleep 2; done
+        [ -e "/proc/$jwatch" ] || /system/bin/toybox kill -TERM $$
+    ) < /dev/null > /dev/null 2>&1 &
+    exec nsenter -t "$jpid" -m -- chroot "$jroot" /bin/sh -c "$INNER" sh "$jwork" "$jenv" "$@"
+    ;;
 --enter)
     # Called as `su -c "sh launcher.sh --enter NAME $$ ROOTFS ..."`: enter the app's mount namespace first (where
     # a USB disk mounted by the app is visible), then always make a fresh private one with unshare -m.
@@ -387,4 +412,4 @@ need_dev
 ) < /dev/null > /dev/null 2>&1 &
 record "$!"
 
-exec chroot "$ROOT" /bin/sh -c 'cd "$1" || exit 112; envb="$2"; shift 2; exec "$envb" -i "$@"' sh "$WORK" "$ENVBIN" "$@"
+exec chroot "$ROOT" /bin/sh -c "$INNER" sh "$WORK" "$ENVBIN" "$@"

@@ -148,9 +148,36 @@ object RootChroot : RootFeature {
             baseEnv.plus(env).map { (k, v) -> "$k=$v" } + argv,
             shmDir = alpine.shmDir(rootfs).path,
             mediaDev = rootfs == alpine.root,
-            envBin = RootfsCore.resolvedEnvBinary(rootfs) ?: "/usr/bin/env",
+            envBin = envBin(rootfs),
         )
     }
+
+    /** Whether [name] runs in the chroot. Commands that work on its files then belong there too: it writes them as root. */
+    fun runs(name: String) = name in chrootDaemonNames()
+
+    /** argv that runs [argv] beside the chroot daemon [name] ([RootChrootCore.joinCommand]), for one that waits for the user. */
+    fun joinCommand(ctx: Context, name: String, rootfs: File, argv: List<String>, env: Map<String, String>, workdir: String): List<String> =
+        RootChrootCore.joinCommand(
+            RootCore.SU_PATHS.firstOrNull { File(it).exists() } ?: RootCore.SU_PATHS.first(),
+            RootChrootCore.rootLauncherPath(ctx.packageName), name, rootfs.path, workdir, envBin(rootfs), env.map { (k, v) -> "$k=$v" } + argv,
+        )
+
+    /**
+     * Runs a short [argv] beside the chroot daemon [name] in the open root session (a `su` for each would make the root
+     * manager show a message every time). Exit status, stdout and stderr; null without root.
+     */
+    fun join(ctx: Context, name: String, rootfs: File, argv: List<String>, env: Map<String, String>, workdir: String, timeoutSec: Long): Triple<Int, String, String>? {
+        val sh = session(ctx) ?: return null
+        val script = RootChrootCore.joinScript(
+            RootChrootCore.rootLauncherPath(ctx.packageName), name, rootfs.path, workdir, envBin(rootfs),
+            env.map { (k, v) -> "$k=$v" } + argv, timeoutSec,
+        )
+        val r = sh.run(script, timeoutSec * 1000 + 10_000)
+        val (out, err) = RootChrootCore.splitOutput(r.output)
+        return Triple(r.code, out, err)
+    }
+
+    private fun envBin(rootfs: File) = RootfsCore.resolvedEnvBinary(rootfs) ?: "/usr/bin/env"
 
     /** See [RootChrootCore.gitConfigTrustingRepos]. Best effort: only Git needs it, and a file root owns stays as it is. */
     private fun trustGitRepos(rootfs: File) {
