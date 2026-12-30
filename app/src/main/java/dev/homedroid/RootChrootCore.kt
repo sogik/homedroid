@@ -379,7 +379,7 @@ object RootChrootCore {
         }
         val clean = if (tmps.isEmpty()) "" else "for t in ${tmps.joinToString(" ")}; do\n" +
             "  [ -d \"\$t\" ] && [ ! -L \"\$t\" ] || continue\n" +
-            "  " + inBatches("find \"\$t\" -xdev -mindepth 1 -maxdepth 1", "rm -rf \"\$@\"") + "\n" +
+            "  " + inBatches("find \"\$t\" -xdev -mindepth 1 -maxdepth 1", "rm -rf \"\$@\" || exit 1") + "\n" +
             "done\n"
         val roots = dirs.joinToString(" ") { RootCore.quote(it) }
         val prune = if (exclude.isEmpty()) "" else
@@ -402,7 +402,8 @@ object RootChrootCore {
      * Shell that runs [script] with the paths [find] prints as its arguments (and `$ctx` as `$c`), and sets `fail=1` if
      * either fails. Not `find -exec … {} +`: toybox 0.8.3 (Android 11) lets that grow past what the kernel accepts, and
      * with many thousands of files nothing runs ("exec sh: Argument list too long"). A pipe's status is only its last
-     * command's, so both sides report a failure on descriptor 3.
+     * command's, so both sides report a failure on descriptor 3. [script] has to exit with 1 when it fails: toybox's
+     * xargs takes 128 and above, a killed command, for success.
      */
     private fun inBatches(find: String, script: String): String =
         "[ -z \"\$({ { $find -print0 || echo find >&3; } | " +
