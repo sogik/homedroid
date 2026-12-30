@@ -379,7 +379,7 @@ object RootChrootCore {
         }
         val clean = if (tmps.isEmpty()) "" else "for t in ${tmps.joinToString(" ")}; do\n" +
             "  [ -d \"\$t\" ] && [ ! -L \"\$t\" ] || continue\n" +
-            "  find \"\$t\" -xdev -mindepth 1 -maxdepth 1 -exec rm -rf {} + || fail=1\n" +
+            "  " + inBatches("find \"\$t\" -xdev -mindepth 1 -maxdepth 1", "rm -rf \"\$@\"") + "\n" +
             "done\n"
         val roots = dirs.joinToString(" ") { RootCore.quote(it) }
         val prune = if (exclude.isEmpty()) "" else
@@ -389,11 +389,25 @@ object RootChrootCore {
             "fail=0\n" + clean +
             "for d in $roots; do\n" +
             "  [ ! -e \"\$d\" ] && continue\n" +
-            "  find \"\$d\" -xdev $prune\\( ! -user $uid -o ! -group $uid \\) -exec sh -c 'rc=0; c=\"\$1\"; shift; " +
-            "chown -h $uid:$uid \"\$@\" || rc=1; [ -n \"\$c\" ] && [ \"\$c\" != \"?\" ] && { chcon -h \"\$c\" \"\$@\" || rc=1; }; exit \$rc' _ \"\$ctx\" {} + || fail=1\n" +
+            "  " + inBatches(
+                "find \"\$d\" -xdev $prune\\( ! -user $uid -o ! -group $uid \\)",
+                "rc=0; chown -h $uid:$uid \"\$@\" || rc=1; " +
+                    "[ -n \"\$c\" ] && [ \"\$c\" != \"?\" ] && { chcon -h \"\$c\" \"\$@\" || rc=1; }; exit \$rc",
+            ) + "\n" +
             "done\n" +
             "exit \$fail"
     }
+
+    /**
+     * Shell that runs [script] with the paths [find] prints as its arguments (and `$ctx` as `$c`), and sets `fail=1` if
+     * either fails. Not `find -exec … {} +`: toybox 0.8.3 (Android 11) lets that grow past what the kernel accepts, and
+     * with many thousands of files nothing runs ("exec sh: Argument list too long"). A pipe's status is only its last
+     * command's, so both sides report a failure on descriptor 3.
+     */
+    private fun inBatches(find: String, script: String): String =
+        "[ -z \"\$({ { $find -print0 || echo find >&3; } | " +
+            "xargs -0 -r -n $BATCH sh -c 'c=\"\$1\"; shift; $script' _ \"\$ctx\" >&2 || echo xargs >&3; } 3>&1)\" ] || fail=1"
+    private const val BATCH = 500
 
     /** [path] for `find -path`, which reads `*`, `?`, `[` and `\` as a pattern. */
     private fun globEscape(path: String) = path.replace(Regex("""[\\*?\[]""")) { "\\${it.value}" }

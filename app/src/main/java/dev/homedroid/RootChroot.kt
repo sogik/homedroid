@@ -660,8 +660,9 @@ object RootChroot : RootFeature {
             ),
             HANDBACK_MS,
         )
-        audit(app, "maintenance: ${if (fix.ok) "done" else "failed (${fix.code})"}")
-        if (!fix.ok) throw IOException("Could not recover chroot file ownership (exit ${fix.code})")
+        val why = fix.output.lineSequence().lastOrNull { it.isNotBlank() }?.take(200)?.let { ": $it" }.orEmpty()
+        audit(app, "maintenance: ${if (fix.ok) "done" else "failed (${fix.code})$why"}")
+        if (!fix.ok) throw IOException("Could not recover chroot file ownership (exit ${fix.code})$why")
     }
 
     /** [recoverForMaintenance] for the catalog apps [appIds] with their Alpine-side data and, if asked, internal library. */
@@ -703,7 +704,7 @@ object RootChroot : RootFeature {
         val sh = session(ctx)?.takeIf { needsRecovery(ctx) } ?: throw e
         fun kb(dir: File): Long {
             if (Files.notExists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return 0
-            return RootChrootCore.parseDu(sh.run(RootChrootCore.duCommand(dir.path), HANDBACK_MS).output) ?: throw e
+            return RootChrootCore.parseDu(sh.run(RootChrootCore.duCommand(dir.path), DU_MS).output) ?: throw e
         }
         roots.sumOf { r ->
             val skip = r.skip?.canonicalFile?.takeIf { RootDisksCore.isUnder(it.path, r.dir.canonicalPath) && it != r.dir.canonicalFile }
@@ -744,7 +745,9 @@ object RootChroot : RootFeature {
         return DiskDaemons(appIds.toList(), names)
     }
 
-    private const val HANDBACK_MS = 120_000L
+    /** Returning files is one chown and one chcon per file root wrote: minutes with some hundred thousand of them. */
+    private const val HANDBACK_MS = 600_000L
+    private const val DU_MS = 120_000L
     /** For [RootChrootCore.stopAllCommand]: its grace period plus the launcher's own wait after KILL, for several daemons. */
     private const val STOP_MS = 45_000L
 }

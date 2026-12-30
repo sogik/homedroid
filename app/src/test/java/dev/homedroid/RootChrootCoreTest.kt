@@ -261,7 +261,7 @@ class RootChrootCoreTest {
         val cmd = RootChrootCore.chownCommand(10293, listOf("/f/alpine", "/f/appdata"), "/f/images")
         assertTrue("the first existing folder's context is used", cmd.contains("for d in '/f/alpine' '/f/appdata'; do [ -e \"\$d\" ]"))
         assertTrue(cmd.contains("ls -Zd \"\$d\" | cut -d' ' -f1"))
-        assertTrue("both uid and gid are checked", cmd.contains("find \"\$d\" -xdev \\( ! -user 10293 -o ! -group 10293 \\) -exec sh -c"))
+        assertTrue("both uid and gid are checked", cmd.contains("find \"\$d\" -xdev \\( ! -user 10293 -o ! -group 10293 \\) -print0"))
         assertTrue(cmd.contains("chown -h 10293:10293"))
         assertTrue(cmd.contains("chcon -h"))
         assertTrue("chcon skips unknown '?' contexts", cmd.contains("[ \"\$c\" != \"?\" ]"))
@@ -323,13 +323,13 @@ class RootChrootCoreTest {
     }
 
     /** Runs the real chown script on [data] with a stub `chown` that logs its files, for a uid that owns none of them. */
-    private fun runChown(box: File, data: File, rc: Int, exclude: List<String> = emptyList()): Pair<Int, List<String>> {
+    private fun runChown(box: File, data: File, rc: Int, exclude: List<String> = emptyList(), chown: String = ""): Pair<Int, List<String>> {
         val bin = File(box, "bin").apply { mkdirs() }
         val log = File(box, "log").apply { delete() }
         fun stub(name: String, body: String) = File(bin, name).apply { writeText("#!/bin/sh\n$body\n"); setExecutable(true) }
         stub("ls", "echo 'u:object_r:app_data_file:s0 x'")
         stub("chcon", "exit 0")
-        stub("chown", "shift 2; for f in \"\$@\"; do echo \"\$f\" >> '${log.path}'; done; exit $rc")
+        stub("chown", "$chown\nshift 2; for f in \"\$@\"; do echo \"\$f\" >> '${log.path}'; done; exit $rc")
         val p = ProcessBuilder("/bin/sh", "-c", RootChrootCore.chownCommand(54321, listOf(data.path), "${box.path}/images", exclude))
             .apply { environment()["PATH"] = "${bin.path}:/usr/bin:/bin" }.redirectErrorStream(true).start()
         p.inputStream.readBytes()
@@ -342,6 +342,25 @@ class RootChrootCoreTest {
         File(data, "root-owned.txt").writeText("x")
         assertEquals("a failed chown fails the run even when chcon succeeds", 1, runChown(box, data, 1).first)
         assertEquals("and a successful chown passes", 0 to setOf("", "/root-owned.txt"), runChown(box, data, 0).let { it.first to it.second.toSet() })
+    }
+
+    /** Android 11's `find -exec {} +` starts nothing at all once there are many thousands of files. */
+    @Test fun recoveryPassesManyFilesInBatches() {
+        val box = tmp.newFolder("chown-many")
+        val data = File(box, "data").apply { mkdirs() }
+        val names = (1..1200).map { "f $it" } + listOf("-n", "two\nlines")
+        names.forEach { File(data, it).writeText("") }
+        val (rc, touched) = runChown(box, data, 0)
+        assertEquals(0, rc)
+        assertEquals("every file once, and the folder", names.size + 2, touched.size)
+        assertTrue(touched.containsAll(names.filter { '\n' !in it }.map { "/$it" }))
+        assertFalse(RootChrootCore.chownCommand(1, listOf("/f/images"), "/f/images").contains("{} +"))
+        // Only the first batch fails.
+        val once = File(box, "once")
+        assertEquals(1, runChown(box, data, 0, chown = "[ -e '${once.path}' ] || { : > '${once.path}'; exit 1; }").first)
+        // The paths could not all be listed.
+        File(box, "bin/find").apply { writeText("#!/bin/sh\nexit 1\n"); setExecutable(true) }
+        assertEquals(1, runChown(box, data, 0).first)
     }
 
     /** Otherwise Claude Code's folder in it would be the app's, and refused, the next time the module enters the chroot. */
