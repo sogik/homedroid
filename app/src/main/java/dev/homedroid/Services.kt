@@ -18,7 +18,7 @@ object Services {
     /** One process of a multi-service app, in its image's rootfs or in Alpine. */
     private fun serviceSpec(
         app: AppDef, svc: ServiceDef, apps: Apps, alpine: Alpine, p: Paths, storageDir: String?,
-        procEnv: Map<String, String>, tailscaleProxy: Boolean = false,
+        procEnv: Map<String, String>, tailscaleProxy: Boolean, chroot: Boolean,
     ): Spec {
         val rootfs = svc.image?.let { apps.imageDir(app, it) } ?: alpine.root
         val image = svc.image?.let { ImageConfig.read(rootfs) }
@@ -33,13 +33,7 @@ object Services {
             T3CodeCore.serverEnv(resolvedEnv, tailscaleProxy, Tailscale.PROXY_PORT)
         } else resolvedEnv
         val binds = svc.binds.map { (host, guest) ->
-            val path = when {
-                host == "@storage" -> storageDir ?: File(apps.dataDir(app), "storage").path
-                host == "@helpers" -> alpine.helpersDir.path
-                host.startsWith("@image/") -> RootfsCore.resolve(rootfs, host.removePrefix("@image/")).path
-                host.startsWith("@data/") -> File(apps.dataDir(app), host.removePrefix("@data/")).path
-                else -> host
-            }
+            val path = hostPath(host, app, rootfs, apps, alpine, storageDir)
             File(path).mkdirs()
             path to guest
         }
@@ -53,6 +47,7 @@ object Services {
             workdir = svc.workdir?.takeIf { it.isNotEmpty() } ?: image?.workdir ?: "/root",
             baseEnv = baseEnv,
             sysvipc = svc.sysvipc,
+            chroot = chroot,
         )
         // Scratch/distroless images have no env: their variables travel through proot's own environment,
         // without the ones that would act on proot itself.
@@ -60,6 +55,15 @@ object Services {
             (if (svc.image != null && RootfsCore.envBinary(rootfs) == null) RootfsCore.hostSafeEnv(baseEnv + env) + procEnv
             else procEnv) + Apps.linkStoreEnv(linkStore)
         return Spec("${app.id}-${svc.name}", waitFor(storageDir.takeIf { usesStorage }, command), effectiveProcEnv)
+    }
+
+    /** Where [host], one side of a catalog bind, is on the phone. */
+    private fun hostPath(host: String, app: AppDef, rootfs: File, apps: Apps, alpine: Alpine, storageDir: String?): String = when {
+        host == "@storage" -> storageDir ?: File(apps.dataDir(app), "storage").path
+        host == "@helpers" -> alpine.helpersDir.path
+        host.startsWith("@image/") -> RootfsCore.resolve(rootfs, host.removePrefix("@image/")).path
+        host.startsWith("@data/") -> File(apps.dataDir(app), host.removePrefix("@data/")).path
+        else -> host
     }
 
     /**
@@ -140,6 +144,8 @@ object Services {
                             tsDir.path to GentleShellCore.TAILSCALE_DIR_GUEST,
                         )
                     }
+                    // Binds the module needs even while the daemon that uses them is left out: they decide its runtime too.
+                    val otherBinds = ArrayList<Pair<String, String>>()
                     val runs = buildList {
                         if (app.id == GentleShellCore.APP_ID) {
                             if (c.gentleShellServerEnabled) {
@@ -176,6 +182,8 @@ object Services {
                                     add(Triple(EngramCloudCore.CLOUD_DAEMON, EngramCloudCore.cloudServeCommand(), baseBinds to EngramCloudCore.cloudServeEnv(secrets, c.engramCloudAllowedProjects)))
                                 } else {
                                     val pgApp = apps.catalog.firstOrNull { it.id == EngramCloudCore.SHARED_POSTGRES_APP_ID }
+                                    // Otherwise Engram would enter the chroot whenever PostgreSQL is paused, and leave it again.
+                                    if (pgApp != null) otherBinds += java.io.File(apps.dataDir(pgApp), ".secret").path to EngramCloudCore.SHARED_POSTGRES_SECRET_GUEST
                                     if (pgApp != null && apps.isInstalled(pgApp) && !c.isDisabled(pgApp.id) && pgApp.id !in skipAppIds) {
                                         // The module's admin password arrives as a bound 0600 file, never as an
                                         // `env -i` argument: proot exposes those in /proc/<pid>/cmdline.
@@ -201,14 +209,26 @@ object Services {
                             add(Triple(app.id, app.run, appBinds to app.env))
                         }
                     }
+                    val chroot = RootChroot.wants(
+                        ctx, app.id, alpine.root,
+                        runs.map { (name, _, bindsAndEnv) -> RootChroot.Daemon(name, alpine.root, bindsAndEnv.first + otherBinds, EngramCloudCore.needsSysvipc(name)) },
+                    )
                     for ((name, runCmd, bindsAndEnv) in runs) {
                         val (binds, env) = bindsAndEnv
-                        add(Spec(name, waitFor(dir, alpine.daemonCommand(name, runCmd, env, binds, sysvipc = EngramCloudCore.needsSysvipc(name))), procEnv))
+                        add(Spec(name, waitFor(dir, alpine.daemonCommand(name, runCmd, env, binds, sysvipc = EngramCloudCore.needsSysvipc(name), chroot = chroot)), procEnv))
                     }
                 } else {
                     val tailscaleProxy = c.tailscaleEnabled && c.tailscaleProxy
                     if (app.id == T3CodeCore.APP_ID) T3Code.syncAgentToolsFiles(apps, app, c.t3CodeAgentToolsEnabled)
-                    for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv, tailscaleProxy))
+                    val chroot = RootChroot.wants(
+                        ctx, app.id, alpine.root,
+                        app.services.map { svc ->
+                            val rootfs = svc.image?.let { apps.imageDir(app, it) } ?: alpine.root
+                            val binds = svc.binds.map { (host, guest) -> hostPath(host, app, rootfs, apps, alpine, dir) to guest }
+                            RootChroot.Daemon("${app.id}-${svc.name}", rootfs, binds, svc.sysvipc)
+                        },
+                    )
+                    for (svc in app.services) add(serviceSpec(app, svc, apps, alpine, p, dir, procEnv, tailscaleProxy, chroot))
                 }
             }
         }
